@@ -1,0 +1,46 @@
+@startuml
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+
+actor "管理员" as Admin
+
+usecase "系统登录鉴权" as A_Login
+
+usecase "技术考点管理" as A_Topic
+usecase "查询已考技术点列表" as A_Topic_List
+usecase "手动新增面试技术点" as A_Topic_Add
+usecase "清空重置会话技术点" as A_Topic_Clear
+
+usecase "数据可视化" as A_Viz
+usecase "6大技术栈分类统计" as A_Viz_Stats
+usecase "用户简历与会话统计" as A_Viz_User
+
+usecase "RAG知识库维护" as A_Rag
+usecase "Java文档切片加载" as A_Rag_Chunk
+usecase "PgVector向量索引维护" as A_Rag_Index
+
+usecase "错题与问答审计" as A_Audit
+usecase "查看全站错题记录" as A_Audit_View
+usecase "Redisson接口限流监控" as A_Audit_Rate
+
+Admin -up-> A_Login
+Admin -left-> A_Topic
+Admin -right-> A_Viz
+Admin -down-> A_Rag
+Admin -down-> A_Audit
+
+A_Topic -up-> A_Topic_List
+A_Topic -left-> A_Topic_Add
+A_Topic -down-> A_Topic_Clear
+
+A_Viz -up-> A_Viz_Stats
+A_Viz -right-> A_Viz_User
+
+A_Rag -down-> A_Rag_Chunk
+A_Rag -left-> A_Rag_Index
+
+A_Audit -down-> A_Audit_View
+A_Audit -right-> A_Audit_Rate
+@enduml

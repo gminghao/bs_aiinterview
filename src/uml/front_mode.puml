@@ -1,0 +1,33 @@
+@startwbs
+<style>
+wbsDiagram {
+  LineColor black
+  BackgroundColor white
+  FontName "Microsoft YaHei"
+  FontSize 12
+  node {
+    Padding 8
+    Margin 6
+    RoundCorner 0
+  }
+}
+</style>
+
+* 智能Java模拟面试系统前台
+** 简历解析中心
+*** 简历文件拖拽上传
+*** 专业技能标签预览
+*** 项目与实习经历展示
+** 模拟面试工作台
+*** 一键生成定制题池
+*** SSE流式打字机问答
+*** 重置本轮已考知识点
+** 错题复盘中心
+*** 历史错题分页浏览
+*** 在线提交复盘答案
+*** 移除已攻克错题项
+** 考点看板与账户
+*** 6维技术点统计图表
+*** 账号注册与JWT登录
+*** 安全退出当前账号
+@endwbs

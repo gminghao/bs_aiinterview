@@ -1,0 +1,32 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 13
+
+actor "求职者(用户)" as User
+actor "管理员" as Admin
+
+rectangle "智能Java模拟面试系统" {
+  usecase "个人简历智能解析" as UC1
+  usecase "流式模拟面试与题池" as UC2
+  usecase "技术考点数据可视化" as UC3
+  usecase "错题本归档与复盘" as UC4
+  usecase "面试知识点分类管理" as UC5
+  usecase "RAG向量知识库与限流日志" as UC6
+}
+
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+
+Admin --> UC1
+Admin --> UC2
+Admin --> UC3
+Admin --> UC4
+Admin --> UC5
+Admin --> UC6
+@enduml

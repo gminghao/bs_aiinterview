@@ -1,0 +1,59 @@
+@startuml
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 12
+
+actor "求职者(用户)" as User
+
+usecase "账号认证" as U_Auth
+usecase "账号注册与JWT登录" as U_Auth_Login
+usecase "安全退出登录" as U_Auth_Logout
+
+usecase "简历智能解析" as U_Resume
+usecase "上传PDF/MD格式简历" as U_Resume_Upload
+usecase "提取专业知识与项目经验" as U_Resume_Extract
+usecase "检查简历绑定状态" as U_Resume_Check
+
+usecase "智能模拟面试" as U_Chat
+usecase "生成20道定制问题池" as U_Chat_Pool
+usecase "预加载个人专属题池" as U_Chat_Preload
+usecase "开启SSE流式模拟面试" as U_Chat_Start
+usecase "多轮上下文追问作答" as U_Chat_Continue
+
+usecase "错题本复盘" as U_Mistake
+usecase "收录薄弱面试错题" as U_Mistake_Add
+usecase "分页查看错题列表" as U_Mistake_List
+usecase "补充提交复盘答案" as U_Mistake_Ans
+usecase "删除已掌握错题" as U_Mistake_Del
+
+usecase "考点可视化" as U_Stats
+usecase "6维技术栈占比图表" as U_Stats_Chart
+usecase "已提问技术点总览" as U_Stats_Total
+
+User -up-> U_Auth
+User -left-> U_Resume
+User -down-> U_Chat
+User -right-> U_Mistake
+User -up-> U_Stats
+
+U_Auth -up-> U_Auth_Login
+U_Auth -left-> U_Auth_Logout
+
+U_Resume -left-> U_Resume_Upload
+U_Resume -up-> U_Resume_Extract
+U_Resume -down-> U_Resume_Check
+
+U_Chat -down-> U_Chat_Pool
+U_Chat -down-> U_Chat_Preload
+U_Chat -left-> U_Chat_Start
+U_Chat -right-> U_Chat_Continue
+
+U_Mistake -right-> U_Mistake_Add
+U_Mistake -up-> U_Mistake_List
+U_Mistake -down-> U_Mistake_Ans
+U_Mistake -right-> U_Mistake_Del
+
+U_Stats -up-> U_Stats_Chart
+U_Stats -right-> U_Stats_Total
+@enduml
