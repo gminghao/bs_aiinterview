@@ -84,8 +84,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置，请复制 .env.example 为 .env 并填写}
       # JVM 堆内存上限（Dockerfile 的 ENTRYPOINT 是 java -jar，JVM 会自动读取此变量）
       JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m"
+      # 图片简历 OCR 中英文识别
+      TESSERACT_LANGUAGE: "chi_sim+eng"
+      TESSDATA_PREFIX: "/usr/share/tesseract-ocr/5/tessdata"
+      RESUME_STORAGE_DIR: "/app/data/resumes"
     ports:
       - "8123:8123"
+    volumes:
+      - resume-files:/app/data/resumes
 
 volumes:
   pgdata:
+  resume-files:

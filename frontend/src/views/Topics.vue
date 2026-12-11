@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+    <div class="sub-nav"><button type="button" class="active" @click="$router.push('/topics')">技术点</button><button type="button" class="" @click="$router.push('/topics/stats')">统计</button><button type="button" class="" @click="$router.push('/mistakes')">错题本</button></div>
     <div class="page-head"><h1>技术点</h1><p>面试中已提问的技术点，按本次模拟面试的会话记录。</p></div>
     <div class="card">
       <div class="row-between">
@@ -98,3 +99,9 @@ async function onClear() {
 onMounted(async () => { await load(); scheduleRetry() })
 onBeforeUnmount(() => { timers.forEach(clearTimeout); timers = [] })
 </script>
+
+<style scoped>
+.sub-nav { display: inline-flex; gap: 4px; background: var(--lj-surface-muted); padding: 4px; border-radius: 12px; margin-bottom: 18px; }
+.sub-nav button { border: none; background: none; cursor: pointer; font: inherit; padding: 7px 18px; border-radius: 9px; font-size: 14px; color: var(--lj-text-secondary); }
+.sub-nav button.active { background: var(--lj-surface); color: var(--lj-text); font-weight: 600; box-shadow: 0 1px 4px rgb(26 26 26 / 0.07); }
+</style>

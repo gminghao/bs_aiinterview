@@ -42,6 +42,6 @@ async function onSubmit() {
 
 <style scoped>
 .auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.auth-card { width: 400px; max-width: 100%; }
+.auth-card { width: 420px; max-width: 100%; padding: 32px; border-radius: 20px; box-shadow: var(--lj-shadow-md); }
 .auth-card h1 { margin: 0 0 8px; font-size: 22px; }
 </style>
