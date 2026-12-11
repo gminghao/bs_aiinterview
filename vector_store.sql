@@ -1,3 +1,5 @@
+create extension if not exists vector;
+
 create table if not exists vector_store
 (
     id        text not null
