@@ -1,11 +1,12 @@
 <template>
   <el-container class="layout">
-    <el-aside class="sidebar" :width="collapsed ? '64px' : '232px'">
-      <div class="brand" @click="$router.push('/')">
+    <div v-if="mobileOpen" class="backdrop" @click="mobileOpen = false" />
+    <el-aside class="sidebar" :class="{ 'sidebar-open': mobileOpen }" :width="collapsed ? '64px' : '232px'">
+      <div class="brand" @click="goHome">
         <span class="brand-mark">AI</span>
         <span v-if="!collapsed" class="brand-name">面试助手</span>
       </div>
-      <el-menu :default-active="$route.path" router :collapse="collapsed" class="menu">
+      <el-menu :default-active="$route.path" router :collapse="collapsed" class="menu" @select="mobileOpen = false">
         <el-menu-item index="/"><el-icon><House /></el-icon><span>控制中心</span></el-menu-item>
         <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历</span></el-menu-item>
         <el-menu-item index="/interview"><el-icon><ChatDotRound /></el-icon><span>模拟面试</span></el-menu-item>
@@ -19,7 +20,7 @@
     </el-aside>
     <el-container class="main">
       <el-header class="topbar">
-        <el-button text @click="collapsed = !collapsed" class="collapse-btn">☰</el-button>
+        <el-button text @click="toggleSidebar" class="collapse-btn" aria-label="打开或收起侧边栏">☰</el-button>
         <span class="topbar-title">从简历到面试，一条清晰的准备线</span>
         <span class="spacer" />
         <span class="user">{{ auth.username || '未登录' }}</span>
@@ -31,17 +32,42 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { House, Document, ChatDotRound, List, PieChart, Notebook } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 
 const collapsed = ref(false)
+const mobileOpen = ref(false)
+const isMobile = ref(false)
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+
+function syncMobile() {
+  isMobile.value = window.matchMedia('(max-width: 768px)').matches
+  if (!isMobile.value) mobileOpen.value = false
+  // 移动端抽屉始终展开文字，桌面端才用图标折叠
+  if (isMobile.value) collapsed.value = false
+}
+function toggleSidebar() {
+  if (isMobile.value) mobileOpen.value = !mobileOpen.value
+  else collapsed.value = !collapsed.value
+}
+function goHome() {
+  mobileOpen.value = false
+  router.push('/')
+}
+watch(() => route.path, () => { mobileOpen.value = false })
+onMounted(() => {
+  syncMobile()
+  window.addEventListener('resize', syncMobile)
+})
+onBeforeUnmount(() => window.removeEventListener('resize', syncMobile))
 
 async function onLogout() {
+  mobileOpen.value = false
   await auth.logout()
   ElMessage.success('已退出登录')
   router.push('/login')
@@ -49,23 +75,45 @@ async function onLogout() {
 </script>
 
 <style scoped>
-.layout { height: 100vh; }
-.sidebar { background: var(--lj-surface); border-right: 1px solid var(--lj-border); display: flex; flex-direction: column; overflow: hidden; }
+.layout { height: 100vh; height: 100dvh; }
+.sidebar { background: var(--lj-surface); border-right: 1px solid var(--lj-border); display: flex; flex-direction: column; overflow: hidden; transition: transform .25s ease, width .25s ease; }
 .brand { display: flex; align-items: center; gap: 10px; height: var(--lj-topbar-height); padding: 0 18px; cursor: pointer; flex-shrink: 0; }
-.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: var(--lj-accent); color: #fff; font-weight: 700; font-size: 13px; }
-.brand-name { font-size: 16px; font-weight: 700; }
-.menu { border-right: none; flex: 1; }
+.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: var(--lj-accent); color: #fff; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+.brand-name { font-size: 16px; font-weight: 700; white-space: nowrap; }
+.menu { border-right: none; flex: 1; overflow-y: auto; }
 .menu :deep(.el-menu-item.is-active) { background: var(--lj-accent-soft); color: var(--lj-accent); }
 .sidebar-foot { padding: 14px 16px; font-size: 12px; color: var(--lj-text-muted); border-top: 1px solid var(--lj-border); }
 .main { min-width: 0; }
 .topbar { height: var(--lj-topbar-height); background: var(--lj-surface); border-bottom: 1px solid var(--lj-border); display: flex; align-items: center; gap: 12px; padding: 0 20px; }
-.topbar-title { font-weight: 600; }
+.topbar-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spacer { flex: 1; }
-.user { color: var(--lj-text-secondary); }
+.user { color: var(--lj-text-secondary); white-space: nowrap; }
 .content { padding: 0; overflow-y: auto; }
+.backdrop { display: none; }
 @media (max-width: 768px) {
-  .sidebar { position: fixed; z-index: 100; height: 100vh; }
-  .main { margin-left: 64px; }
+  /* 移动端：侧边栏是抽屉，默认藏在左侧外，点 ☰ 滑入，点遮罩/菜单/切页自动收回 */
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 1000;
+    height: 100vh;
+    height: 100dvh;
+    width: min(78vw, 280px) !important;
+    max-width: 280px;
+    transform: translateX(-105%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .18);
+  }
+  .sidebar.sidebar-open { transform: translateX(0); }
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(15, 23, 42, .45);
+  }
+  .main { margin-left: 0; width: 100%; }
+  .topbar { padding: 0 12px; gap: 8px; }
   .topbar-title { display: none; }
 }
 </style>

@@ -34,12 +34,17 @@ const data = ref<TopicsStatsData | null>(null)
 const error = ref('')
 const topCategory = computed(() => {
   const entries = Object.entries(data.value?.categoryCount ?? {})
+    .map(([k, v]) => [k, Number(v) || 0] as [string, number])
   if (!entries.length) return '—'
-  return entries.sort((a, b) => b[1] - a[1])[0][0]
+  const top = entries.sort((a, b) => b[1] - a[1])[0]
+  // 总数为 0 时没有“覆盖最多”的分类，避免误报第一个分类
+  return top[1] > 0 ? top[0] : '—'
 })
 function pct(v: number) {
-  const total = data.value?.totalCount || 1
-  return Math.round((v / total) * 100)
+  // 后端 totalCount 是字符串 "0"，直接相除会得到 NaN，先转数字并防除零
+  const total = Number(data.value?.totalCount) || 0
+  if (!total) return 0
+  return Math.round(((Number(v) || 0) / total) * 100)
 }
 onMounted(async () => {
   try { data.value = await topicsApi.stats() }

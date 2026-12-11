@@ -2,7 +2,9 @@
   <div class="page">
     <div class="page-head"><h1>模拟面试</h1><p>AI 面试官按你的简历与 RAG 知识库出题，回答以流式方式逐字显示。</p></div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="2" class="mb-4" />
-    <el-alert v-if="!hasResume" type="warning" title="尚未上传简历：后端 start 接口会读取当前用户的简历内容，未上传时可能失败。请先上传简历。" show-icon class="mb-4" />
+    <el-alert v-if="resumeChecked && !hasResume" type="warning" title="尚未上传简历：开始面试需要先上传简历，未上传时已禁用开始按钮。" show-icon class="mb-4">
+      <el-button size="small" type="primary" class="mt-2" @click="$router.push('/resume')">去上传简历</el-button>
+    </el-alert>
 
     <div class="grid-2" style="align-items: start">
       <!-- 左：对话 -->
@@ -10,7 +12,8 @@
         <div class="row-between"><h2>对话</h2><el-tag v-if="streaming" type="info">面试官输入中…</el-tag></div>
         <div class="chat-box">
           <div v-if="!messages.length">
-            <EmptyState title="还没开始" desc="点“开始面试”，AI 面试官会先根据你的简历出第一道题。" action-label="开始面试" @action="onStart" />
+            <EmptyState v-if="hasResume" title="还没开始" desc="点“开始面试”，AI 面试官会先根据你的简历出第一道题。" action-label="开始面试" @action="onStart" />
+            <EmptyState v-else title="先上传简历" desc="上传简历后才能开始模拟面试，AI 会根据简历出题。" action-label="去上传简历" @action="$router.push('/resume')" />
           </div>
           <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
             <p class="msg-role">{{ m.role === 'ai' ? '面试官' : '你' }}</p>
@@ -24,7 +27,7 @@
           <el-button type="primary" :loading="streaming" :disabled="!started" @click="onContinue">发送</el-button>
         </div>
         <div class="mt-3">
-          <el-button type="primary" :loading="streaming" :disabled="started" @click="onStart">开始面试</el-button>
+          <el-button type="primary" :loading="streaming" :disabled="started || !hasResume" @click="onStart">开始面试</el-button>
           <el-button :disabled="!started" @click="onReset">重新开始</el-button>
         </div>
         <p class="muted mt-3">限流提示：start 10 次/2 秒、continue 20 次/5 秒，频繁发送会被后端限流。</p>
@@ -85,7 +88,8 @@ const input = ref('')
 const started = ref(false)
 const streaming = ref(false)
 const streamError = ref('')
-const hasResume = ref(true)
+const hasResume = ref(false)
+const resumeChecked = ref(false)
 const pool = ref(useInterviewStore().pool)
 const poolFile = ref<File | null>(null)
 const poolFiles = ref<UploadFile[]>([])
@@ -125,10 +129,21 @@ function stream(url: string, params: Record<string, string>, target: Msg) {
   void postSse(url, params, {
     onChunk: (text) => { target.text += text },
     onDone: () => { streaming.value = false },
-    onError: (err) => { streaming.value = false; streamError.value = err.message; ElMessage.error(err.message) }
+    onError: (err) => {
+      streaming.value = false
+      streamError.value = err.message
+      ElMessage.error(err.message)
+      // 流失败时清掉空的面试官气泡，并允许重新开始，避免“输入中”卡住
+      if (!target.text) messages.value = messages.value.filter((m) => m !== target)
+      if (!messages.value.length) { started.value = false; interviewStore.started = false }
+    }
   })
 }
 async function onStart() {
+  if (!hasResume.value) {
+    ElMessage.warning('请先上传简历，再开始模拟面试')
+    return
+  }
   const target: Msg = { role: 'ai', text: '' }
   messages.value = [target]
   started.value = true
@@ -158,7 +173,8 @@ async function addToMistakes(questionContent: string) {
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : '加入错题本失败') }
 }
 onMounted(async () => {
-  try { hasResume.value = await resumeApi.check() } catch { /* 忽略 */ }
+  try { hasResume.value = await resumeApi.check() } catch { hasResume.value = false }
+  finally { resumeChecked.value = true }
 })
 </script>
 
