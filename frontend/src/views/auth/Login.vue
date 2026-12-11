@@ -1,7 +1,7 @@
 <template>
   <div class="auth-page">
     <div class="auth-card card">
-      <h1>AI 面试助手</h1>
+      <div class="auth-brand"><LogoMark :size="44" /><h1>AI 面试助手</h1></div>
       <p class="muted">登录后开始：上传简历 → 生成题库 → 模拟面试 → 错题复盘</p>
       <el-form :model="form" label-position="top" @submit.prevent="onSubmit">
         <el-form-item label="账号"><el-input v-model="form.userAccount" placeholder="登录账号" /></el-form-item>
@@ -16,6 +16,7 @@
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
+import LogoMark from '@/components/LogoMark.vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'

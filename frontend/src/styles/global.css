@@ -57,3 +57,7 @@ a { color: var(--lj-accent); text-decoration: none; }
 }
 .el-button--primary { --el-button-hover-bg-color: var(--lj-accent-hover); }
 .el-card { --el-card-border-color: var(--lj-border); --el-card-border-radius: var(--lj-radius-lg); }
+
+/* 品牌图标（登阶） */
+.auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.auth-brand h1 { margin: 0; }

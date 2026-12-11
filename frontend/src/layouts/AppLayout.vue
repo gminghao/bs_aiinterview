@@ -3,7 +3,7 @@
     <div v-if="mobileOpen" class="backdrop" @click="mobileOpen = false" />
     <el-aside class="sidebar" :class="{ 'sidebar-open': mobileOpen }" :width="collapsed ? '64px' : '232px'">
       <div class="brand" @click="goHome">
-        <span class="brand-mark">AI</span>
+        <LogoMark :size="32" class="brand-mark" />
         <span v-if="!collapsed" class="brand-name">面试助手</span>
       </div>
       <el-menu :default-active="$route.path" router :collapse="collapsed" class="menu" @select="mobileOpen = false">
@@ -37,6 +37,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { House, Document, ChatDotRound, List, PieChart, Notebook } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import LogoMark from '@/components/LogoMark.vue'
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
@@ -82,7 +83,7 @@ async function onLogout() {
 .layout { height: 100vh; height: 100dvh; }
 .sidebar { background: var(--lj-surface); border-right: 1px solid var(--lj-border); display: flex; flex-direction: column; overflow: hidden; transition: transform .25s ease, width .25s ease; }
 .brand { display: flex; align-items: center; gap: 10px; height: var(--lj-topbar-height); padding: 0 18px; cursor: pointer; flex-shrink: 0; }
-.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: var(--lj-accent); color: #fff; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+.brand-mark { flex-shrink: 0; display: block; }
 .brand-name { font-size: 16px; font-weight: 700; white-space: nowrap; }
 .menu { border-right: none; flex: 1; overflow-y: auto; }
 .menu :deep(.el-menu-item.is-active) { background: var(--lj-accent-soft); color: var(--lj-accent); }
