@@ -63,10 +63,19 @@
 
 ### 3. 后端配置与启动
 
-1.  修改 `src/main/resources/application.yml`：
-    *   配置 PostgreSQL 连接信息 (`spring.datasource`).
-    *   配置 Redis 连接信息 (`spring.data.redis`).
-    *   **重要**：配置阿里云 DashScope API Key。你可以在配置文件中添加 `spring.ai.dashscope.api-key` 或者设置环境变量 `SPRING_AI_DASHSCOPE_API_KEY`。
+> 配置与密钥（分支 `feat/lujie-style-frontend` 起）：`application.yml` 里不再写任何真实密码/密钥，
+> 数据库密码、JWT 密钥、DashScope Key 全部走环境变量。本地开发按下面两步配好 `.env` 即可启动，
+> 不要把真实值写进 `application.yml`、`.env` 以外的任何文件，也不要把 `.env` 提交进 Git
+> （`.gitignore` 已忽略 `.env`、`application-local.yml`、`application-prod.yml`）。
+
+1.  复制配置模板并填自己的值：
+    ```bash
+    cp .env.example .env
+    # 在 .env 里填：DB_PASSWORD、JWT_SECRET、SPRING_AI_DASHSCOPE_API_KEY
+    # 本地 Redis 无密码时 REDIS_PASSWORD 留空；数据库名默认 aiinterview
+    ```
+    也可以直接在 shell 里导出：`DB_PASSWORD`、`JWT_SECRET`、`SPRING_AI_DASHSCOPE_API_KEY`
+    （DashScope Key 只用环境变量 `SPRING_AI_DASHSCOPE_API_KEY`，不要写进 yml）。
 2.  启动应用：
     ```bash
     ./mvnw spring-boot:run
@@ -74,6 +83,24 @@
     或者在 IDE 中运行 `AiJavaInterviewerApplication` 类。
     后端默认运行在端口 `8123`。
     API 文档地址: http://localhost:8123/api/doc.html
+
+    用 Docker 一键起全套（PostgreSQL + Redis + 后端）：
+    ```bash
+    docker compose up -d --build
+    ```
+
+#### 密钥轮换说明（旧凭据已进过公开仓库历史，只改文件不等于失效，必须轮换）
+
+按顺序一次换一把，每换一把就重启并验证一次，不要三把一起换：
+
+1.  **数据库密码**：在 PostgreSQL 侧改 `postgres` 角色密码（`ALTER ROLE postgres PASSWORD '新密码'`），
+    同步更新本地 `.env` 的 `DB_PASSWORD` 后重启后端验证登录；不要删数据卷重建。
+2.  **JWT 密钥**：换一个足够长的随机串更新 `.env` 的 `JWT_SECRET`，重启后旧 token 调受保护接口应签名失败，
+    重新登录拿新 token 应成功。
+3.  **DashScope Key**：在阿里云侧新建 Key，更新 `.env` 的 `SPRING_AI_DASHSCOPE_API_KEY` 并验证一次
+    embedding/对话调用成功后，再撤销旧 Key。
+
+是否重写 Git 历史清除旧明文，由仓库所有者决定；无论是否重写，上面三把轮换都必须做。
 
 ### 4. 系统界面
 <img width="2520" height="1334" alt="image" src="https://github.com/user-attachments/assets/f41b391d-4132-4fc0-8e88-95c951ad6661" />

@@ -1,0 +1,1 @@
+{"compilerOptions":{"allowSyntheticDefaultImports":true,"composite":true,"lib":["ES2023"],"module":"ESNext","moduleResolution":"bundler","noUnusedLocals":true,"noUnusedParameters":true,"skipLibCheck":true,"strict":true,"target":"ES2022","tsBuildInfoFile":"./node_modules/.tmp/tsconfig.node.tsbuildinfo","types":["node"]},"include":["vite.config.ts"]}

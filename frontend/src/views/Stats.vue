@@ -1,0 +1,54 @@
+<template>
+  <div class="page">
+    <div class="page-head"><h1>题库统计</h1><p>已提问技术点的分类统计（后端按关键词规则归类）。</p></div>
+    <div v-if="data" class="grid-3">
+      <div class="card"><p class="stat-label">技术点总数</p><p class="stat-num">{{ data.totalCount }}</p></div>
+      <div class="card"><p class="stat-label">分类数</p><p class="stat-num">{{ Object.keys(data.categoryCount ?? {}).length }}</p></div>
+      <div class="card"><p class="stat-label">覆盖最多的分类</p><p class="stat-num" style="font-size: 20px">{{ topCategory }}</p></div>
+    </div>
+    <div v-if="data" class="card">
+      <h2>分类统计</h2>
+      <div v-for="([k, v]) in Object.entries(data.categoryCount ?? {})" :key="k" class="stat-row">
+        <span>{{ k }}</span>
+        <el-progress :percentage="pct(v)" :stroke-width="10" style="flex: 1" />
+        <span class="stat-num-sm">{{ v }}</span>
+      </div>
+      <el-divider />
+      <h2>全部技术点</h2>
+      <div v-if="data.topics?.length">
+        <el-tag v-for="t in data.topics" :key="t" style="margin: 3px">{{ t }}</el-tag>
+      </div>
+      <EmptyState v-else title="还没有提问记录" desc="开始一次模拟面试，技术点会自动记录并统计。" action-label="去面试" @action="$router.push('/interview')" />
+    </div>
+    <el-alert v-if="error" type="error" :title="error" class="mt-4" show-icon />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import EmptyState from '@/components/EmptyState.vue'
+import { topicsApi } from '@/api/topics'
+import type { TopicsStatsData } from '@/types/backend'
+
+const data = ref<TopicsStatsData | null>(null)
+const error = ref('')
+const topCategory = computed(() => {
+  const entries = Object.entries(data.value?.categoryCount ?? {})
+  if (!entries.length) return '—'
+  return entries.sort((a, b) => b[1] - a[1])[0][0]
+})
+function pct(v: number) {
+  const total = data.value?.totalCount || 1
+  return Math.round((v / total) * 100)
+}
+onMounted(async () => {
+  try { data.value = await topicsApi.stats() }
+  catch (e) { error.value = e instanceof Error ? e.message : '加载失败' }
+})
+</script>
+
+<style scoped>
+.stat-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.stat-row > span:first-child { width: 90px; }
+.stat-num-sm { width: 32px; text-align: right; font-weight: 600; }
+</style>
