@@ -76,7 +76,19 @@ public class ResumeServiceImpl extends ServiceImpl<ResumeMapper, Resume> impleme
                 // 图片文件直接使用OCR
                 return extractWithType(resumeFile, "OCR");
             }
-            default -> throw ResumeException.uploadFailed("不支持的文件格式: " + extension);
+            case "md", "markdown", "txt" -> {
+                // 纯文本简历直接按 UTF-8 读取，不需要解析工具
+                try {
+                    String text = new String(resumeFile.getBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    if (text.isBlank()) {
+                        throw ResumeException.uploadFailed("简历文件内容为空");
+                    }
+                    return text;
+                } catch (java.io.IOException e) {
+                    throw ResumeException.uploadFailed("读取简历文件失败: " + e.getMessage());
+                }
+            }
+            default -> throw ResumeException.uploadFailed("不支持的文件格式: " + extension + "，支持 pdf、md、markdown、txt 和图片");
         }
     }
     private String extractWithType(MultipartFile file, String extractionType) {
