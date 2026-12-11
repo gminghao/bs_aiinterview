@@ -23,6 +23,12 @@ export interface ResumeVo {
   professionalKnowledge: string
   projectExperience: string
   internshipExperience: string
+  originalFilename?: string
+  fileType?: string
+  fileSize?: number
+  parseStatus?: string
+  parseError?: string
+  hasFile?: boolean
   createTime: string
   updateTime: string
 }

@@ -61,7 +61,7 @@
         <div class="card">
           <h2>面试准备 · 题库</h2>
           <p class="muted">先生成题库（按简历），或直接预加载已有题库，再开始面试。</p>
-          <el-upload :auto-upload="false" :on-change="onPoolFile" :file-list="poolFiles" accept=".pdf,.md,.markdown" :limit="1" class="mt-3">
+          <el-upload :auto-upload="false" :on-change="onPoolFile" :file-list="poolFiles" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1" class="mt-3">
             <el-button>选择简历文件</el-button>
           </el-upload>
           <div class="mt-3" style="display: flex; gap: 8px; flex-wrap: wrap">

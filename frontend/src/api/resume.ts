@@ -2,7 +2,6 @@ import { http, unwrap } from './http'
 import type { ResumeVo } from '@/types/backend'
 
 export const resumeApi = {
-  // 字段名已核实：file（multipart，PDF/Markdown）
   create(file: File) {
     const fd = new FormData()
     fd.append('file', file)
@@ -10,5 +9,12 @@ export const resumeApi = {
   },
   check() {
     return unwrap<boolean>(http.get('/resume/check'))
+  },
+  current() {
+    return unwrap<ResumeVo | null>(http.get('/resume/current'))
+  },
+  async fileBlob(): Promise<Blob> {
+    const res = await http.get('/resume/file', { responseType: 'blob' })
+    return res.data as Blob
   }
 }

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muyulu.aijavainterviewer.assistant.InterViewAssistant;
 import com.muyulu.aijavainterviewer.common.constant.RedisKeyConstant;
 import com.muyulu.aijavainterviewer.graph.InterviewGraphState;
+import com.muyulu.aijavainterviewer.common.exception.ResumeException;
 import com.muyulu.aijavainterviewer.mapper.InterviewChatMapper;
 import com.muyulu.aijavainterviewer.model.entity.*;
 import com.muyulu.aijavainterviewer.model.vo.QuestionPoolVO;
@@ -47,6 +48,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         //初始化面试聊天记录
         InterviewChat interviewChat = new InterviewChat();
         User loginUser = userService.getLoginUser(request);
+        requireResume(loginUser);
         interviewChat.setUserId(loginUser.getId());
         interviewChat.setResumeId(loginUser.getResumeId());
         interviewChat.setStatus(InterviewChatEnum.INTERVIEWING.name());
@@ -67,6 +69,9 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
             //从数据库中读取简历内容
             log.info("Redis中未找到简历，从数据库读取");
             Resume resumeFromDB = resumeService.getByResumeId(loginUser.getResumeId());
+            if (resumeFromDB == null) {
+                throw ResumeException.notFound();
+            }
             resumeContent = JSONUtil.toJsonStr(resumeFromDB);
         }
         
@@ -82,12 +87,16 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     @Override
     public Flux<String> continueInterviewChat(HttpServletRequest request, String userInput) {
         User loginUser = userService.getLoginUser(request);
+        requireResume(loginUser);
         log.info("用户 {} 继续面试，输入: {}", loginUser.getId(), userInput);
         
         // 获取简历内容
         String resumeContent = redisTemplate.opsForValue().get(loginUser.getResumeId()); // 简历缓存key后续可统一
         if(resumeContent == null){
             Resume resumeFromDB = resumeService.getByResumeId(loginUser.getResumeId());
+            if (resumeFromDB == null) {
+                throw ResumeException.notFound();
+            }
             resumeContent = JSONUtil.toJsonStr(resumeFromDB);
         }
         
@@ -177,5 +186,11 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
                 .suggestions(pool.getInterviewSuggestions())
                 .generatedAt(pool.getGeneratedAt())
                 .build();
+    }
+
+    private void requireResume(User loginUser) {
+        if (loginUser.getResumeId() == null || loginUser.getResumeId().isBlank()) {
+            throw new ResumeException(30001, "请先上传简历再开始面试");
+        }
     }
 }

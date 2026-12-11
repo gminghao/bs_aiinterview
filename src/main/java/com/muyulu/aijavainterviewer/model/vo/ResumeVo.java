@@ -16,6 +16,18 @@ public class ResumeVo {
     @TableField("internship_experience")
     private String internshipExperience;
 
+    private String originalFilename;
+
+    private String fileType;
+
+    private Long fileSize;
+
+    private String parseStatus;
+
+    private String parseError;
+
+    private Boolean hasFile;
+
     @TableField("create_time")
     private LocalDateTime createTime;
 
