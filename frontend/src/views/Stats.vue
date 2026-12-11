@@ -1,7 +1,8 @@
 <template>
   <div class="page">
-    <div class="page-head"><h1>题库统计</h1><p>已提问技术点的分类统计（后端按关键词规则归类）。</p></div>
-    <div v-if="data" class="grid-3">
+    <div class="page-head"><h1>技术点统计</h1><p>已提问技术点的分类统计（后端按关键词规则归类）。</p></div>
+    <div v-if="loading" class="card"><el-skeleton :rows="5" animated /></div>
+    <div v-else-if="data" class="grid-3">
       <div class="card"><p class="stat-label">技术点总数</p><p class="stat-num">{{ data.totalCount }}</p></div>
       <div class="card"><p class="stat-label">分类数</p><p class="stat-num">{{ Object.keys(data.categoryCount ?? {}).length }}</p></div>
       <div class="card"><p class="stat-label">覆盖最多的分类</p><p class="stat-num" style="font-size: 20px">{{ topCategory }}</p></div>
@@ -32,6 +33,7 @@ import type { TopicsStatsData } from '@/types/backend'
 
 const data = ref<TopicsStatsData | null>(null)
 const error = ref('')
+const loading = ref(true)
 const topCategory = computed(() => {
   const entries = Object.entries(data.value?.categoryCount ?? {})
     .map(([k, v]) => [k, Number(v) || 0] as [string, number])
@@ -49,6 +51,7 @@ function pct(v: number) {
 onMounted(async () => {
   try { data.value = await topicsApi.stats() }
   catch (e) { error.value = e instanceof Error ? e.message : '加载失败' }
+  finally { loading.value = false }
 })
 </script>
 

@@ -5,11 +5,12 @@
       <p>一屏看清你在哪、接下来做什么。</p>
     </div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="step" class="mb-4" />
-    <div class="grid-4">
+    <div v-if="loading" class="card"><el-skeleton :rows="4" animated /></div>
+    <div v-else class="grid-4">
       <div class="card"><p class="stat-label">简历状态</p><p class="stat-num">{{ resumeChecked === null ? '—' : resumeChecked ? '已上传' : '未上传' }}</p><p class="muted">{{ resumeChecked ? '可以开始面试' : '先上传简历再面试' }}</p></div>
       <div class="card"><p class="stat-label">已提问技术点</p><p class="stat-num">{{ topicsCount ?? '—' }}</p><p class="muted">累计覆盖的技术点数</p></div>
       <div class="card"><p class="stat-label">错题总数</p><p class="stat-num">{{ mistakeTotal ?? '—' }}</p><p class="muted">待复习的错题</p></div>
-      <div class="card"><p class="stat-label">题池题目</p><p class="stat-num">{{ poolTotal ?? '—' }}</p><p class="muted">最近一次生成的题池</p></div>
+      <div class="card"><p class="stat-label">面试题库</p><p class="stat-num">{{ poolTotal ?? '—' }}</p><p class="muted">最近一次生成的题目数</p></div>
     </div>
     <div class="grid-2 mt-4">
       <div class="card">
@@ -22,7 +23,8 @@
       </div>
       <div class="card">
         <h2>已提问技术点</h2>
-        <div v-if="topics.length">
+        <el-skeleton v-if="loading" :rows="2" animated />
+        <div v-else-if="topics.length">
           <el-tag v-for="t in topics.slice(0, 12)" :key="t" class="mt-2" style="margin-right: 6px">{{ t }}</el-tag>
         </div>
         <EmptyState v-else title="还没有提问记录" desc="开始一次模拟面试，技术点会自动记录在这里。" action-label="开始面试" @action="$router.push('/interview')" />
@@ -46,6 +48,7 @@ const topicsCount = ref<number | null>(null)
 const topics = ref<string[]>([])
 const mistakeTotal = ref<number | null>(null)
 const error = ref('')
+const loading = ref(true)
 const interviewStore = useInterviewStore()
 const poolTotal = computed(() => interviewStore.pool?.totalCount ?? null)
 
@@ -72,6 +75,8 @@ onMounted(async () => {
     mistakeTotal.value = mistakes.total
   } catch (e) {
     error.value = e instanceof Error ? e.message : '仪表盘数据加载失败'
+  } finally {
+    loading.value = false
   }
 })
 </script>

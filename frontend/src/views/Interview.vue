@@ -12,12 +12,14 @@
         <div class="row-between"><h2>对话</h2><el-tag v-if="streaming" type="info">面试官输入中…</el-tag></div>
         <div class="chat-box">
           <div v-if="!messages.length">
-            <EmptyState v-if="hasResume" title="还没开始" desc="点“开始面试”，AI 面试官会先根据你的简历出第一道题。" action-label="开始面试" @action="onStart" />
+            <el-skeleton v-if="!resumeChecked" :rows="3" animated />
+            <EmptyState v-else-if="hasResume" title="还没开始" desc="点“开始面试”，AI 面试官会先根据你的简历出第一道题。" action-label="开始面试" @action="onStart" />
             <EmptyState v-else title="先上传简历" desc="上传简历后才能开始模拟面试，AI 会根据简历出题。" action-label="去上传简历" @action="$router.push('/resume')" />
           </div>
           <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
             <p class="msg-role">{{ m.role === 'ai' ? '面试官' : '你' }}</p>
-            <p class="pre-wrap msg-text">{{ m.text }}</p>
+            <p v-if="m.role === 'ai'" class="pre-wrap msg-text" v-html="safeMarkdown(m.text)" />
+            <p v-else class="pre-wrap msg-text">{{ m.text }}</p>
             <el-button v-if="m.role === 'ai' && m.text" size="small" class="mt-2" @click="addToMistakes(m.text)">加入错题本</el-button>
           </div>
           <p v-if="streamError" class="error-text">{{ streamError }}</p>
@@ -27,7 +29,7 @@
           <el-button type="primary" :loading="streaming" :disabled="!started" @click="onContinue">发送</el-button>
         </div>
         <div class="mt-3">
-          <el-button type="primary" :loading="streaming" :disabled="started || !hasResume" @click="onStart">开始面试</el-button>
+          <el-button type="primary" :loading="streaming || !resumeChecked" :disabled="started || !resumeChecked || !hasResume" @click="onStart">开始面试</el-button>
           <el-button :disabled="!started" @click="onReset">重新开始</el-button>
         </div>
         <p class="muted mt-3">限流提示：start 10 次/2 秒、continue 20 次/5 秒，频繁发送会被后端限流。</p>
@@ -80,6 +82,7 @@ import { interviewApi } from '@/api/interview'
 import { resumeApi } from '@/api/resume'
 import { mistakesApi } from '@/api/mistakes'
 import { useInterviewStore } from '@/stores/interview'
+import { safeMarkdown } from '@/utils/safeMarkdown'
 
 interface Msg { role: 'ai' | 'user'; text: string }
 

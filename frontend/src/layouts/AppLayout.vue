@@ -10,8 +10,8 @@
         <el-menu-item index="/"><el-icon><House /></el-icon><span>控制中心</span></el-menu-item>
         <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历</span></el-menu-item>
         <el-menu-item index="/interview"><el-icon><ChatDotRound /></el-icon><span>模拟面试</span></el-menu-item>
-        <el-menu-item index="/topics"><el-icon><List /></el-icon><span>题库</span></el-menu-item>
-        <el-menu-item index="/topics/stats"><el-icon><PieChart /></el-icon><span>题库统计</span></el-menu-item>
+        <el-menu-item index="/topics"><el-icon><List /></el-icon><span>技术点</span></el-menu-item>
+        <el-menu-item index="/topics/stats"><el-icon><PieChart /></el-icon><span>技术点统计</span></el-menu-item>
         <el-menu-item index="/mistakes"><el-icon><Notebook /></el-icon><span>错题本</span></el-menu-item>
       </el-menu>
       <div class="sidebar-foot" v-if="!collapsed">
@@ -68,9 +68,13 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncMobile))
 
 async function onLogout() {
   mobileOpen.value = false
-  await auth.logout()
+  try {
+    await auth.logout()
+  } finally {
+    // 退出只有一个导航出口：后端接口失败也回登录页，replace 避免后退回到受保护页
+    await router.replace('/login')
+  }
   ElMessage.success('已退出登录')
-  router.push('/login')
 }
 </script>
 

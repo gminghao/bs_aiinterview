@@ -3,7 +3,14 @@
     <div class="page-head"><h1>错题本</h1><p>面试中答错或答得不好的题目，复习时补上你的答案。</p></div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="3" class="mb-4" />
     <div class="card">
-      <div v-if="page?.records?.length">
+      <h2>手动添加错题</h2>
+      <div style="display: flex; gap: 8px" class="mt-3">
+        <el-input v-model="addInput" placeholder="例如：RAG 切分 overlap 为什么是 100？" @keyup.enter="onAdd" />
+        <el-button type="primary" :loading="adding" @click="onAdd">添加</el-button>
+      </div>
+      <el-divider />
+      <el-skeleton v-if="loading && !page" :rows="3" animated />
+      <div v-else-if="page?.records?.length">
         <el-table :data="page.records" style="width: 100%">
           <el-table-column prop="questionContent" label="题目" min-width="260" />
           <el-table-column prop="userAnswer" label="我的答案" min-width="200">
@@ -50,10 +57,26 @@ const dialogVisible = ref(false)
 const current = ref<MistakeBook | null>(null)
 const answerInput = ref('')
 const saving = ref(false)
+const addInput = ref('')
+const adding = ref(false)
+const loading = ref(true)
 
 async function load(pageNum = 1) {
+  loading.value = true
   try { page.value = await mistakesApi.list(pageNum, 10) }
   catch (e) { error.value = e instanceof Error ? e.message : '加载失败' }
+  finally { loading.value = false }
+}
+async function onAdd() {
+  if (!addInput.value.trim()) return ElMessage.warning('请先输入题目')
+  adding.value = true
+  try {
+    await mistakesApi.add(addInput.value.trim())
+    ElMessage.success('已添加错题')
+    addInput.value = ''
+    await load(1)
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '添加失败') }
+  finally { adding.value = false }
 }
 function openAnswer(row: MistakeBook) {
   current.value = row

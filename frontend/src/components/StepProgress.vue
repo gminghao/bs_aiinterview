@@ -13,7 +13,13 @@ defineProps<{ steps: string[]; current: number }>()
 </script>
 
 <style scoped>
-.steps { display: flex; align-items: center; gap: 0; flex-wrap: wrap; }
+.steps { display: flex; align-items: center; gap: 0; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.step { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .label { font-size: 12px; }
+  .line { width: 14px; margin: 0 5px; }
+  .dot { width: 22px; height: 22px; }
+}
 .step { display: flex; align-items: center; gap: 8px; }
 .dot { width: 26px; height: 26px; border-radius: 50%; background: var(--lj-surface-muted); border: 1px solid var(--lj-border-strong); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--lj-text-secondary); }
 .step.active .dot { background: var(--lj-accent); border-color: var(--lj-accent); color: #fff; }
