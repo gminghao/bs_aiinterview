@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import com.muyulu.aijavainterviewer.service.ResumeFileStorage;
+import com.muyulu.aijavainterviewer.service.ResumeRuleChecker;
+import cn.hutool.json.JSONUtil;
+import java.util.Map;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
@@ -39,6 +42,8 @@ public class ResumeController {
     private BloomFilter<String> resumeBloomFilter;
     @Resource
     private ResumeFileStorage resumeFileStorage;
+    @Resource
+    private ResumeRuleChecker resumeRuleChecker;
 
     @PostMapping("/create")
     @Transactional
@@ -69,6 +74,20 @@ public class ResumeController {
         resume.setFileType(ResumeFileStorage.extensionOf(file.getOriginalFilename()));
         resume.setFileSize(file.getSize());
         resume.setParseStatus("SUCCESS");
+        // 动态分析：规则检查（代码算）+ AI 建议（解析时一次调用），合并存库，刷新不重算
+        try {
+            ResumeRuleChecker.Result rule = resumeRuleChecker.check(content,
+                    resumeVo.getProfessionalKnowledge(), resumeVo.getProjectExperience(),
+                    resumeVo.getInternshipExperience());
+            @SuppressWarnings("unchecked")
+            Map<String, Object> aiAnalysis = resumeVo.getAnalysis() instanceof Map
+                    ? (Map<String, Object>) resumeVo.getAnalysis() : null;
+            Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, aiAnalysis);
+            resume.setAnalysisJson(JSONUtil.toJsonStr(analysis));
+            resumeVo.setAnalysis(analysis);
+        } catch (Exception e) {
+            log.warn("简历动态分析失败，不阻断上传: {}", e.getMessage());
+        }
         try {
             resume.setStoredFileName(resumeFileStorage.save(currentUser.getId(), file));
         } catch (Exception e) {
@@ -126,6 +145,13 @@ public class ResumeController {
         ResumeVo vo = new ResumeVo();
         BeanUtils.copyProperties(resume, vo);
         vo.setHasFile(resumeFileStorage.load(resume.getStoredFileName()) != null);
+        if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
+            try {
+                vo.setAnalysis(JSONUtil.parseObj(resume.getAnalysisJson()));
+            } catch (Exception e) {
+                log.warn("解析 analysis_json 失败: {}", e.getMessage());
+            }
+        }
         return Result.success(vo);
     }
 
