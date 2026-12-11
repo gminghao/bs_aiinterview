@@ -5,14 +5,14 @@ body {
   background: var(--lj-bg);
   color: var(--lj-text);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
 }
 a { color: var(--lj-accent); text-decoration: none; }
 
-.page { max-width: var(--lj-content-max); margin: 0 auto; padding: var(--lj-space-6); }
+.page { max-width: var(--lj-content-max); margin: 0 auto; padding: 32px 24px 56px; }
 .page-head { margin-bottom: var(--lj-space-5); }
-.page-head h1 { margin: 0 0 var(--lj-space-1); font-size: 22px; font-weight: 650; }
+.page-head h1 { margin: 0 0 var(--lj-space-1); font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
 .page-head p { margin: 0; color: var(--lj-text-secondary); }
 
 .card {
@@ -48,14 +48,28 @@ a { color: var(--lj-accent); text-decoration: none; }
 /* Element Plus 主题覆盖：只覆盖主色与圆角，其余用默认 */
 :root {
   --el-color-primary: var(--lj-accent);
-  --el-color-primary-light-3: #818cf8;
-  --el-color-primary-light-5: #a5b4fc;
-  --el-color-primary-light-7: #c7d2fe;
-  --el-color-primary-light-8: #e0e7ff;
+  --el-color-primary-light-3: #4a4a4a;
+  --el-color-primary-light-5: #7a766e;
+  --el-color-primary-light-7: #b8b2a6;
+  --el-color-primary-light-8: #ddd8cc;
+  --el-color-success: var(--wp-green);
+  --el-color-warning: var(--wp-orange);
+  --el-color-danger: var(--wp-red);
+  --el-border-color: var(--lj-border);
+  --el-border-color-light: var(--lj-border);
+  --el-border-color-lighter: #f0eee9;
+  --el-fill-color-light: var(--lj-surface-muted);
+  --el-text-color-primary: var(--lj-text);
+  --el-text-color-regular: #3d3a35;
+  --el-text-color-secondary: var(--lj-text-secondary);
   --el-color-primary-light-9: var(--lj-accent-soft);
   --el-border-radius-base: var(--lj-radius);
 }
-.el-button--primary { --el-button-hover-bg-color: var(--lj-accent-hover); }
+.el-button--primary { --el-button-hover-bg-color: var(--lj-accent-hover); --el-button-active-bg-color: #000; box-shadow: 0 6px 16px rgb(20 20 20 / 0.16); }
+.el-button { --el-button-border-radius: 10px; font-weight: 600; }
+.el-input__wrapper, .el-textarea__inner { border-radius: 10px; }
+.el-tag { border-radius: 999px; }
+.el-alert { border-radius: var(--lj-radius); }
 .el-card { --el-card-border-color: var(--lj-border); --el-card-border-radius: var(--lj-radius-lg); }
 
 /* 品牌图标（登阶） */

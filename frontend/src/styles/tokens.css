@@ -1,36 +1,53 @@
-/* 设计 token：参考录阶 LuJie CareerKit 的克制视觉语言
- * 浅色中性底 + 白色卡片 + 细边框 + 一个主强调色（靛青）。
- * 全部样式变量集中于此，组件内不硬编码颜色/圆角/间距。 */
+/* 设计 token：Warm Paper Utility 暖纸工具 UI（录阶设计语言提炼定版）
+ * 米白暖纸底 + 白卡 + 暖灰内嵌面 + 近黑主色；橙=进行中、绿=完成、红=错误。
+ * 保留 --lj-* 变量名，旧组件自动继承新配色；新组件用 --wp-* 语义名。 */
 :root {
-  --lj-bg: #f6f7f8;
+  --lj-bg: #fcfbf8;
   --lj-surface: #ffffff;
-  --lj-surface-muted: #fafafa;
-  --lj-border: #e5e7eb;
-  --lj-border-strong: #d1d5db;
-  --lj-text: #1f2937;
-  --lj-text-secondary: #6b7280;
-  --lj-text-muted: #9ca3af;
-  --lj-accent: #4f46e5;
-  --lj-accent-hover: #4338ca;
-  --lj-accent-soft: #eef2ff;
-  --lj-success: #15803d;
-  --lj-success-soft: #f0fdf4;
-  --lj-warning: #b45309;
-  --lj-warning-soft: #fffbeb;
-  --lj-danger: #b91c1c;
-  --lj-danger-soft: #fef2f2;
+  --lj-surface-muted: #f5f3ef;
+  --lj-border: #e7e3da;
+  --lj-border-strong: #cec7ba;
+  --lj-text: #1a1a1a;
+  --lj-text-secondary: #68655f;
+  --lj-text-muted: #756f67;
+  --lj-accent: #141414;
+  --lj-accent-hover: #2b2b2b;
+  --lj-accent-soft: #f0eee9;
+  --lj-success: #167a4a;
+  --lj-success-soft: #e8f7ef;
+  --lj-warning: #a65300;
+  --lj-warning-soft: #fff0dc;
+  --lj-danger: #b4232a;
+  --lj-danger-soft: #fdebec;
   --lj-radius-sm: 8px;
   --lj-radius: 12px;
   --lj-radius-lg: 16px;
-  --lj-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  --lj-shadow-md: 0 4px 16px rgb(0 0 0 / 0.06);
+  --lj-shadow: 0 1px 2px rgb(26 26 26 / 0.04);
+  --lj-shadow-md: 0 8px 24px rgb(26 26 26 / 0.08);
   --lj-sidebar-width: 232px;
-  --lj-topbar-height: 64px;
-  --lj-content-max: 1180px;
+  --lj-topbar-height: 58px;
+  --lj-content-max: 1200px;
   --lj-space-1: 4px;
   --lj-space-2: 8px;
   --lj-space-3: 12px;
   --lj-space-4: 16px;
   --lj-space-5: 20px;
   --lj-space-6: 24px;
+
+  /* 暖纸语义色 */
+  --wp-orange: #d96c00;
+  --wp-orange-text: #a65300;
+  --wp-orange-bg: #fff0dc;
+  --wp-green: #1e9e62;
+  --wp-green-text: #167a4a;
+  --wp-green-bg: #e8f7ef;
+  --wp-red: #e5484d;
+  --wp-red-text: #b4232a;
+  --wp-red-bg: #fdebec;
+  --wp-chart-1: #5f83aa;
+  --wp-chart-2: #6f9878;
+  --wp-chart-3: #9178ae;
+  --wp-chart-4: #b4777f;
+  --wp-chart-5: #a68152;
+  --wp-chart-6: #b56532;
 }

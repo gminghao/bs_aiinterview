@@ -1,16 +1,16 @@
 <template>
   <div class="page">
     <div class="page-head">
-      <h1>控制中心</h1>
+      <h1>工作台</h1>
       <p>一屏看清你在哪、接下来做什么。</p>
     </div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="step" class="mb-4" />
     <div v-if="loading" class="card"><el-skeleton :rows="4" animated /></div>
     <div v-else class="grid-4">
-      <div class="card"><p class="stat-label">简历状态</p><p class="stat-num">{{ resumeChecked === null ? '—' : resumeChecked ? '已上传' : '未上传' }}</p><p class="muted">{{ resumeChecked ? '可以开始面试' : '先上传简历再面试' }}</p></div>
-      <div class="card"><p class="stat-label">已提问技术点</p><p class="stat-num">{{ topicsCount ?? '—' }}</p><p class="muted">累计覆盖的技术点数</p></div>
-      <div class="card"><p class="stat-label">错题总数</p><p class="stat-num">{{ mistakeTotal ?? '—' }}</p><p class="muted">待复习的错题</p></div>
-      <div class="card"><p class="stat-label">面试题库</p><p class="stat-num">{{ poolTotal ?? '—' }}</p><p class="muted">最近一次生成的题目数</p></div>
+      <div class="card stat-card" @click="$router.push('/resume')"><p class="stat-label">简历状态</p><p class="stat-num">{{ resumeChecked === null ? '—' : resumeChecked ? '已上传' : '未上传' }}</p><p class="muted">{{ resumeChecked ? '可以开始面试' : '先上传简历再面试' }}</p></div>
+      <div class="card stat-card" @click="$router.push('/topics')"><p class="stat-label">已提问技术点</p><p class="stat-num">{{ topicsCount ?? '—' }}</p><p class="muted">累计覆盖的技术点数</p></div>
+      <div class="card stat-card" @click="$router.push('/mistakes')"><p class="stat-label">错题总数</p><p class="stat-num">{{ mistakeTotal ?? '—' }}</p><p class="muted">待复习的错题</p></div>
+      <div class="card stat-card" @click="$router.push('/interview')"><p class="stat-label">面试题库</p><p class="stat-num">{{ poolTotal ?? '—' }}</p><p class="muted">最近一次生成的题目数</p></div>
     </div>
     <div class="grid-2 mt-4">
       <div class="card">
@@ -80,3 +80,8 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.stat-card { cursor: pointer; transition: border-color 120ms, background 120ms; }
+.stat-card:hover { border-color: var(--lj-border-strong); background: #f7f5f1; }
+</style>

@@ -1,5 +1,5 @@
 <template>
-  <svg :width="size" :height="size" viewBox="0 0 96 96" role="img" aria-label="AI 面试助手图标">
+  <svg :width="size" :height="size" viewBox="0 0 96 96" role="img" aria-label="登阶图标">
     <rect width="96" height="96" rx="22" fill="#141414" />
     <path
       d="M20 68 L38 68 L38 54 L54 54 L54 40 L76 40"

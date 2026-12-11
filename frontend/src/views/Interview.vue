@@ -24,9 +24,30 @@
           </div>
           <p v-if="streamError" class="error-text">{{ streamError }}</p>
         </div>
-        <div class="mt-3" style="display: flex; gap: 8px">
-          <el-input v-model="input" placeholder="输入你的回答…" :disabled="!started || streaming" @keyup.enter="onContinue" />
-          <el-button type="primary" :loading="streaming" :disabled="!started" @click="onContinue">发送</el-button>
+        <div class="voice-bar">
+          <el-input
+            v-model="input"
+            type="textarea"
+            :rows="3"
+            :placeholder="voiceSupported ? '点麦克风语音回答，识别文字会出现在这里，确认无误后发送。也可以直接打字。' : '当前浏览器不支持语音识别，请打字回答（Chrome / Edge 支持语音）。'"
+            :disabled="!started || streaming"
+          />
+          <div class="voice-actions">
+            <button
+              type="button"
+              class="mic-btn"
+              :class="{ recording }"
+              :disabled="!started || streaming || !voiceSupported"
+              :aria-label="recording ? '停止录音' : '开始语音回答'"
+              @click="toggleVoice"
+            >
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="2.5" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
+            </button>
+            <span class="mic-hint">{{ voiceHint }}</span>
+            <span style="flex: 1" />
+            <el-button :disabled="!input || streaming" @click="input = ''">清空</el-button>
+            <el-button type="primary" :loading="streaming" :disabled="!started || !input.trim()" @click="onContinue">确认发送</el-button>
+          </div>
         </div>
         <div class="mt-3">
           <el-button type="primary" :loading="streaming || !resumeChecked" :disabled="started || !resumeChecked || !hasResume" @click="onStart">开始面试</el-button>
@@ -73,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, type UploadFile } from 'element-plus'
 import StepProgress from '@/components/StepProgress.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -154,6 +175,7 @@ async function onStart() {
   stream('/api/interview-chat/start', {}, target)
 }
 async function onContinue() {
+  if (recording.value) recognition?.stop()
   const text = input.value.trim()
   if (!text || streaming.value) return
   messages.value.push({ role: 'user', text })
@@ -163,6 +185,7 @@ async function onContinue() {
   stream('/api/interview-chat/continue', { userInput: text }, target)
 }
 function onReset() {
+  if (recording.value) recognition?.stop()
   messages.value = []
   input.value = ''
   started.value = false
@@ -175,6 +198,70 @@ async function addToMistakes(questionContent: string) {
     ElMessage.success('已加入错题本')
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : '加入错题本失败') }
 }
+
+// ---- 语音转文字（浏览器 Web Speech API，纯前端，不经后端）----
+type SpeechRecognitionLike = {
+  lang: string
+  interimResults: boolean
+  continuous: boolean
+  onresult: ((e: any) => void) | null
+  onerror: ((e: any) => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+const SpeechRecognitionCtor =
+  (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+const voiceSupported = !!SpeechRecognitionCtor
+const recording = ref(false)
+let recognition: SpeechRecognitionLike | null = null
+let voiceBase = ''
+
+const voiceHint = computed(() => {
+  if (!voiceSupported) return '语音不可用，可打字回答'
+  if (recording.value) return '录音中，再点一次停止'
+  if (!started.value) return '开始面试后可语音回答'
+  return '点击麦克风语音回答'
+})
+
+function toggleVoice() {
+  if (!voiceSupported || streaming.value) return
+  if (recording.value) {
+    recognition?.stop()
+    return
+  }
+  recognition = new SpeechRecognitionCtor() as SpeechRecognitionLike
+  recognition.lang = 'zh-CN'
+  recognition.interimResults = true
+  recognition.continuous = true
+  voiceBase = input.value ? input.value.replace(/\s+$/, '') + ' ' : ''
+  recognition.onresult = (e: any) => {
+    let finalText = ''
+    let interimText = ''
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i]
+      if (r.isFinal) finalText += r[0].transcript
+      else interimText += r[0].transcript
+    }
+    if (finalText) voiceBase += finalText
+    input.value = voiceBase + interimText
+  }
+  recognition.onerror = (e: any) => {
+    recording.value = false
+    if (e?.error === 'not-allowed') ElMessage.warning('麦克风权限被拒绝，请在浏览器设置中允许，或打字回答')
+    else if (e?.error && e.error !== 'aborted' && e.error !== 'no-speech')
+      ElMessage.warning('语音识别中断，可继续打字或重试')
+  }
+  recognition.onend = () => { recording.value = false }
+  try {
+    recognition.start()
+    recording.value = true
+  } catch {
+    ElMessage.warning('语音识别启动失败，可打字回答')
+  }
+}
+onBeforeUnmount(() => recognition?.stop())
+
 onMounted(async () => {
   try { hasResume.value = await resumeApi.check() } catch { hasResume.value = false }
   finally { resumeChecked.value = true }
@@ -182,11 +269,31 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.chat-box { min-height: 320px; max-height: 520px; overflow-y: auto; border: 1px solid var(--lj-border); border-radius: var(--lj-radius); padding: 16px; background: var(--lj-surface-muted); }
-.msg { margin-bottom: 16px; }
-.msg-role { font-size: 12px; color: var(--lj-text-secondary); margin: 0 0 4px; }
-.msg-text { margin: 0; background: var(--lj-surface); border: 1px solid var(--lj-border); border-radius: var(--lj-radius); padding: 10px 12px; }
-.msg.user .msg-text { background: var(--lj-accent-soft); }
+.chat-box { min-height: 320px; max-height: 520px; overflow-y: auto; padding: 4px 2px; }
+.msg { margin-bottom: 16px; max-width: 88%; }
+.msg.user { margin-left: auto; }
+.msg-role { font-size: 12px; color: var(--lj-text-muted); margin: 0 0 4px; }
+.msg.user .msg-role { text-align: right; }
+.msg-text { margin: 0; background: var(--lj-surface-muted); border-radius: 14px; padding: 11px 15px; line-height: 1.65; }
+.msg.user .msg-text { background: var(--lj-accent); color: #fff; }
+.voice-bar { margin-top: 18px; border-top: 1px solid var(--lj-border); padding-top: 16px; }
+.voice-actions { display: flex; align-items: center; gap: 11px; margin-top: 13px; flex-wrap: wrap; }
+.mic-btn {
+  width: 54px; height: 54px; border-radius: 50%; border: none; cursor: pointer;
+  background: var(--lj-accent); color: #fff; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 20px rgb(20 20 20 / 0.2);
+  transition: background 120ms;
+}
+.mic-btn:hover:not(:disabled) { background: var(--lj-accent-hover); }
+.mic-btn:disabled { background: var(--lj-accent-soft); color: #a39d94; box-shadow: none; cursor: not-allowed; }
+.mic-btn.recording { background: var(--wp-red); animation: mic-pulse 1.2s infinite; }
+@keyframes mic-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(229 72 77 / 0.35); }
+  70% { box-shadow: 0 0 0 15px rgb(229 72 77 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(229 72 77 / 0); }
+}
+.mic-hint { font-size: 13px; color: var(--lj-text-muted); }
 .question { border-bottom: 1px solid var(--lj-border); padding: 10px 0; }
 .question:last-child { border-bottom: none; }
 .error-text { color: var(--lj-danger); }

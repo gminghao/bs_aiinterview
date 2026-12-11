@@ -1,7 +1,7 @@
 <template>
   <div class="auth-page">
     <div class="auth-card card">
-      <div class="auth-brand"><LogoMark :size="44" /><h1>AI 面试助手</h1></div>
+      <div class="auth-brand"><LogoMark :size="44" /><h1>登阶</h1></div>
       <p class="muted">登录后开始：上传简历 → 生成题库 → 模拟面试 → 错题复盘</p>
       <el-form :model="form" label-position="top" @submit.prevent="onSubmit">
         <el-form-item label="账号"><el-input v-model="form.userAccount" placeholder="登录账号" /></el-form-item>
@@ -43,7 +43,7 @@ async function onSubmit() {
 
 <style scoped>
 .auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.auth-card { width: 400px; max-width: 100%; }
+.auth-card { width: 420px; max-width: 100%; padding: 32px; border-radius: 20px; box-shadow: var(--lj-shadow-md); }
 .auth-card h1 { margin: 0 0 8px; font-size: 22px; }
 .privacy { font-size: 12px; color: var(--lj-text-muted); }
 </style>
