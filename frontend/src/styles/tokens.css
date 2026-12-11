@@ -1,0 +1,36 @@
+/* 设计 token：参考录阶 LuJie CareerKit 的克制视觉语言
+ * 浅色中性底 + 白色卡片 + 细边框 + 一个主强调色（靛青）。
+ * 全部样式变量集中于此，组件内不硬编码颜色/圆角/间距。 */
+:root {
+  --lj-bg: #f6f7f8;
+  --lj-surface: #ffffff;
+  --lj-surface-muted: #fafafa;
+  --lj-border: #e5e7eb;
+  --lj-border-strong: #d1d5db;
+  --lj-text: #1f2937;
+  --lj-text-secondary: #6b7280;
+  --lj-text-muted: #9ca3af;
+  --lj-accent: #4f46e5;
+  --lj-accent-hover: #4338ca;
+  --lj-accent-soft: #eef2ff;
+  --lj-success: #15803d;
+  --lj-success-soft: #f0fdf4;
+  --lj-warning: #b45309;
+  --lj-warning-soft: #fffbeb;
+  --lj-danger: #b91c1c;
+  --lj-danger-soft: #fef2f2;
+  --lj-radius-sm: 8px;
+  --lj-radius: 12px;
+  --lj-radius-lg: 16px;
+  --lj-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --lj-shadow-md: 0 4px 16px rgb(0 0 0 / 0.06);
+  --lj-sidebar-width: 232px;
+  --lj-topbar-height: 64px;
+  --lj-content-max: 1180px;
+  --lj-space-1: 4px;
+  --lj-space-2: 8px;
+  --lj-space-3: 12px;
+  --lj-space-4: 16px;
+  --lj-space-5: 20px;
+  --lj-space-6: 24px;
+}

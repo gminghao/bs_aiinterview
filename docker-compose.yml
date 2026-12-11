@@ -1,0 +1,91 @@
+# bs_aiinterview 本地运行：PostgreSQL(pgvector) + Redis + 后端
+# 用法：cp .env.example .env 并填好自己的值，然后 docker compose up -d --build
+# 本文件不含任何明文凭据，全部走环境变量；POSTGRES_PASSWORD 只在首次建卷时生效，
+# 改数据库密码不要删卷重建，见 README「配置与密钥轮换」。
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: aiinterview-pg
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-aiinterview}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 未设置，请复制 .env.example 为 .env 并填写}
+    # 2G 固定内存机：数据库只监听本机，不对外暴露 5432
+    ports:
+      - "127.0.0.1:5432:5432"
+    # 内存上限约 320MB；shared_buffers 128MB，连接数 20
+    deploy:
+      resources:
+        limits:
+          memory: 320M
+        reservations:
+          memory: 128M
+    command: postgres -c shared_buffers=128MB -c work_mem=4MB -c max_connections=20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 首次启动自动建表（按顺序执行根目录 SQL）
+      - ./users.sql:/docker-entrypoint-initdb.d/01_users.sql:ro
+      - ./resumes.sql:/docker-entrypoint-initdb.d/02_resumes.sql:ro
+      - ./interview_chat.sql:/docker-entrypoint-initdb.d/03_interview_chat.sql:ro
+      - ./mistake_book.sql:/docker-entrypoint-initdb.d/04_mistake_book.sql:ro
+      - ./vector_store.sql:/docker-entrypoint-initdb.d/05_vector_store.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${POSTGRES_DB:-aiinterview}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aiinterview-redis
+    # 只监听本机，不对外暴露 6379；内存上限 128MB，满了按 LRU 淘汰
+    ports:
+      - "127.0.0.1:6379:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: aiinterview-app
+    # 2G 固定内存机：Java 堆限 512MB（JVM 自动读取 JAVA_TOOL_OPTIONS），容器上限 768MB
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+        reservations:
+          memory: 256M
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-aiinterview}
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 未设置，请复制 .env.example 为 .env 并填写}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      SPRING_AI_DASHSCOPE_API_KEY: ${SPRING_AI_DASHSCOPE_API_KEY:?SPRING_AI_DASHSCOPE_API_KEY 未设置}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置，请复制 .env.example 为 .env 并填写}
+      # JVM 堆内存上限（Dockerfile 的 ENTRYPOINT 是 java -jar，JVM 会自动读取此变量）
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m"
+    ports:
+      - "8123:8123"
+
+volumes:
+  pgdata:
