@@ -84,8 +84,12 @@ public class InterviewGraphService {
     private InterviewGraphState parseResume(InterviewGraphState state) {
         log.info("Node 1: 解析简历文件");
         
+        if (state.getResumeContent() != null && !state.getResumeContent().isBlank()) {
+            log.info("✓ 复用已解析简历内容, 长度: {} 字符", state.getResumeContent().length());
+            return state;
+        }
         String resumeText = fileConverter.convertMultipartFileToString(
-                state.getResumeFile(), 
+                state.getResumeFile(),
                 "TEXT"
         );
         

@@ -10,6 +10,9 @@ export const interviewApi = {
     fd.append('questionCount', String(questionCount))
     return unwrap<QuestionPoolVO>(http.post('/interview-chat/generate-pool', fd))
   },
+  generatePoolFromCurrent(questionCount = 20) {
+    return unwrap<QuestionPoolVO>(http.post('/interview-chat/generate-pool-current', null, { params: { questionCount } }))
+  },
   preloadPool() {
     return unwrap<QuestionPoolVO>(http.post('/interview-chat/preload-pool'))
   }

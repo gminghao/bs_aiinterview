@@ -60,13 +60,14 @@
       <div>
         <div class="card">
           <h2>面试准备 · 题库</h2>
-          <p class="muted">先生成题库（按简历），或直接预加载已有题库，再开始面试。</p>
+          <p class="muted">用已保存的简历直接生成题库，无需重复上传；也可另选文件生成，或预加载已有题库。</p>
           <el-upload :auto-upload="false" :on-change="onPoolFile" :file-list="poolFiles" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1" class="mt-3">
             <el-button>选择简历文件</el-button>
           </el-upload>
           <div class="mt-3" style="display: flex; gap: 8px; flex-wrap: wrap">
             <el-input-number v-model="questionCount" :min="1" :max="50" label="题目数量" />
-            <el-button type="primary" :loading="poolLoading" :disabled="!poolFile" @click="onGeneratePool">生成题库</el-button>
+            <el-button type="primary" :loading="poolLoading" :disabled="!hasResume" @click="onGeneratePoolCurrent">用当前简历生成题库</el-button>
+            <el-button :loading="poolLoading" :disabled="!poolFile" @click="onGeneratePool">用所选文件生成</el-button>
             <el-button :loading="poolLoading" @click="onPreloadPool">预加载题库</el-button>
           </div>
           <p v-if="pool" class="mt-3">题池 {{ pool.poolId }} · 共 {{ pool.totalCount }} 题 · 生成于 {{ pool.generatedAt }}</p>
@@ -130,6 +131,16 @@ async function onGeneratePool() {
   poolLoading.value = true
   try {
     const p = await interviewApi.generatePool(poolFile.value, questionCount.value)
+    interviewStore.setPool(p)
+    pool.value = p
+    ElMessage.success(`题库已生成，共 ${p.totalCount} 题`)
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '生成题库失败') }
+  finally { poolLoading.value = false }
+}
+async function onGeneratePoolCurrent() {
+  poolLoading.value = true
+  try {
+    const p = await interviewApi.generatePoolFromCurrent(questionCount.value)
     interviewStore.setPool(p)
     pool.value = p
     ElMessage.success(`题库已生成，共 ${p.totalCount} 题`)
