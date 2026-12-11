@@ -23,7 +23,7 @@
         </p>
         <iframe v-if="previewType === 'pdf' && previewUrl" :src="previewUrl" class="preview-frame" title="简历预览" />
         <img v-else-if="previewType === 'image' && previewUrl" :src="previewUrl" class="preview-img" alt="简历预览" />
-        <pre v-else-if="previewType === 'text'" class="preview-text">{{ previewText }}</pre>
+        <pre v-else-if="previewType === 'text'" class="preview-text" v-html="highlightedText" />
         <EmptyState v-else title="原文件未保存" desc="这是旧数据，重新上传一次即可预览和下载原文件。" />
         <div class="mt-3">
           <el-button v-if="resume.hasFile" @click="onDownload">下载原文件</el-button>
@@ -94,6 +94,17 @@ const resume = ref<ResumeVo | null>(null)
 const previewUrl = ref('')
 const previewText = ref('')
 const activeTab = ref('advice')
+const highlightedText = computed(() => {
+  const esc = previewText.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const kws = (resume.value?.analysis?.keywords || []).filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+  let out = esc
+  for (const k of kws) {
+    const safe = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    out = out.replace(new RegExp(safe, 'gi'), (m) => `<mark class="kw">${m}</mark>`)
+  }
+  return out
+})
 
 const previewType = computed(() => {
   if (!resume.value?.hasFile) return 'none'
@@ -165,6 +176,7 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .preview-img { width: 100%; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; }
 .preview-text { white-space: pre-wrap; word-break: break-word; background: #f5f3ef; border-radius: 12px; padding: 16px; max-height: 560px; overflow: auto; font-size: 13.5px; line-height: 1.75; }
 .ml-2 { margin-left: 8px; }
+.preview-text :deep(mark.kw) { background: #fff0dc; color: #a65300; border-radius: 4px; padding: 0 3px; }
 .score-row { display: flex; gap: 16px; align-items: center; background: #f5f3ef; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .score-num { font-size: 36px; font-weight: 800; }
 .score-detail { flex: 1; font-size: 13.5px; }

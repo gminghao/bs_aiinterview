@@ -66,7 +66,7 @@
     </main>
 
     <footer class="foot">
-      简历与面试记录保存在服务端数据库，密钥由环境变量管理，不写入前端代码。
+      简历保存在服务端数据库，密钥由环境变量管理，不写入前端代码。
     </footer>
 
     <nav class="mobile-nav" aria-label="移动端主导航">

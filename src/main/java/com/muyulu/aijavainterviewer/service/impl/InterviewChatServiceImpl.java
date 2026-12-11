@@ -137,6 +137,32 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     }
 
     @Override
+    public QuestionPoolVO generateQuestionPoolFromCurrent(HttpServletRequest request, Integer questionCount) {
+        User loginUser = userService.getLoginUser(request);
+        requireResume(loginUser);
+        Resume resume = resumeService.lambdaQuery().eq(Resume::getResumeId, loginUser.getResumeId()).one();
+        if (resume == null) {
+            throw ResumeException.notFound();
+        }
+        String content = "专业知识：" + nullToEmpty(resume.getProfessionalKnowledge())
+                + "\n项目经验：" + nullToEmpty(resume.getProjectExperience())
+                + "\n实习经验：" + nullToEmpty(resume.getInternshipExperience());
+        InterviewGraphState state = new InterviewGraphState();
+        state.setResumeContent(content);
+        state.setQuestionCount(questionCount != null ? questionCount : 20);
+        state.setUserId(loginUser.getId());
+        state.setResumeId(loginUser.getResumeId());
+        QuestionPool questionPool = interviewGraphService.generateQuestionPool(state);
+        QuestionPoolVO vo = convertToVO(questionPool);
+        redisTemplate.opsForValue().set(
+                RedisKeyConstant.QUESTION_POOL_PREFIX + loginUser.getId() + ":" + loginUser.getResumeId(),
+                JSONUtil.toJsonStr(vo), 1, TimeUnit.HOURS);
+        return vo;
+    }
+
+    private String nullToEmpty(String s) { return s == null ? "" : s; }
+
+    @Override
     public QuestionPoolVO preloadQuestionPool(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         String key = RedisKeyConstant.QUESTION_POOL_PREFIX + loginUser.getId() + ":" + loginUser.getResumeId();

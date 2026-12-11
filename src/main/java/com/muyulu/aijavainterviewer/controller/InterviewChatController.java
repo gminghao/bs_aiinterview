@@ -75,6 +75,17 @@ public class InterviewChatController {
      * @param request
      * @return
      */
+    /** 用已保存简历生成题库，无需重复上传 */
+    @PostMapping("/generate-pool-current")
+    @RequireLogin
+    @RateLimit(name = "generate_question_pool", capacity = 5, rate = 1,
+            limitType = RateLimit.LimitType.USER, message = "问题池生成过于频繁，请稍后再试")
+    public QuestionPoolVO generateQuestionPoolFromCurrent(
+            HttpServletRequest request,
+            @RequestParam(value = "questionCount", defaultValue = "20") Integer questionCount) {
+        return interviewChatService.generateQuestionPoolFromCurrent(request, questionCount);
+    }
+
     @PostMapping("/preload-pool")
     @RequireLogin
     public QuestionPoolVO preloadQuestionPool(HttpServletRequest request) {

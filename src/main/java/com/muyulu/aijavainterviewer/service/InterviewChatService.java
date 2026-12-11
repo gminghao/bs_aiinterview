@@ -38,5 +38,8 @@ public interface InterviewChatService extends IService<InterviewChat> {
      * @return
      */
     QuestionPoolVO preloadQuestionPool(HttpServletRequest request);
+
+    /** 用当前用户已保存的简历解析结果生成题库，无需重复上传文件。 */
+    QuestionPoolVO generateQuestionPoolFromCurrent(HttpServletRequest request, Integer questionCount);
 }
 
