@@ -29,6 +29,7 @@ export interface ResumeVo {
   parseStatus?: string
   parseError?: string
   hasFile?: boolean
+  analysis?: ResumeAnalysis | null
   createTime: string
   updateTime: string
 }
@@ -88,4 +89,15 @@ export interface PageData<T> {
   current: number
   size: number
   pages?: number
+}
+
+export interface ResumeCheck { code: string; label: string; status: 'GREEN' | 'YELLOW' | 'RED'; evidence: string }
+export interface ResumeAdvice { title: string; description: string; evidence?: string; action?: string }
+export interface ResumeAnalysis {
+  aiQualityScore?: number
+  highlights?: ResumeAdvice[]
+  suggestions?: ResumeAdvice[]
+  keywords?: string[]
+  checks?: ResumeCheck[]
+  scores?: { ruleScore: number; aiScore: number | null; overall: number }
 }

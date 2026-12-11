@@ -28,6 +28,9 @@ public class ResumeVo {
 
     private Boolean hasFile;
 
+    /** 动态分析：scores/checks/highlights/suggestions/keywords（JSON 透传） */
+    private Object analysis;
+
     @TableField("create_time")
     private LocalDateTime createTime;
 

@@ -30,6 +30,18 @@ public class ResumeAgent {
               "type": "string",
               "description": "实习经验"
             },
+            "analysis": {
+              "type": "object",
+              "description": "简历动态分析",
+              "properties": {
+                "aiQualityScore": {"type": "integer", "description": "表达质量分0-100"},
+                "highlights": {"type": "array", "items": {"type": "object", "properties": {
+                  "title": {"type": "string"}, "description": {"type": "string"}, "evidence": {"type": "string"}}}},
+                "suggestions": {"type": "array", "items": {"type": "object", "properties": {
+                  "title": {"type": "string"}, "description": {"type": "string"}, "evidence": {"type": "string"}, "action": {"type": "string"}}}},
+                "keywords": {"type": "array", "items": {"type": "string"}, "description": "技能关键词"}
+              }
+            },
             "createTime": {
               "type": "string",
               "format": "date-time",
@@ -49,7 +61,10 @@ public class ResumeAgent {
         this.reactAgent = ReactAgent.builder()
                 .name("ResumeAgent")
                 .model(chatModel)
-                .systemPrompt("你是专业的简历分析专家，擅长提取和结构化简历信息。你输出的JSON结构必须是纯净JSON内容，以'{'开头，以'}'结尾，不能包含任何多余的文本描述。")
+                .systemPrompt("你是专业的简历分析专家，擅长提取和结构化简历信息，并给出有证据的优化建议。"
+                        + "analysis.highlights 与 suggestions 各最多3条，每条必须引用简历原文作为 evidence，没有原文证据的不要输出，禁止编造用户没有的经历。"
+                        + "aiQualityScore 是表达质量分(0-100)，按表达清晰度、职责具体度、成果量化程度评估。"
+                        + "你输出的JSON结构必须是纯净JSON内容，以'{'开头，以'}'结尾，不能包含任何多余的文本描述。")
                 .outputSchema(analysisSchema)
                 .build();
     }

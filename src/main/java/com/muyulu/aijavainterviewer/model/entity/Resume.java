@@ -45,6 +45,9 @@ public class Resume {
     @TableField("stored_file_name")
     private String storedFileName;
 
+    @TableField("analysis_json")
+    private String analysisJson;
+
     @TableField("create_time")
     private LocalDateTime createTime;
 

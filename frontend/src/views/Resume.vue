@@ -31,10 +31,45 @@
         </div>
       </div>
       <div class="card">
-        <h2>解析结果</h2>
-        <h3>专业知识</h3><p class="pre-wrap">{{ resume.professionalKnowledge || '（未提取到）' }}</p>
-        <h3>项目经验</h3><p class="pre-wrap">{{ resume.projectExperience || '（未提取到）' }}</p>
-        <h3>实习经验</h3><p class="pre-wrap">{{ resume.internshipExperience || '（未提取到）' }}</p>
+        <el-tabs v-model="activeTab">
+          <el-tab-pane label="优化建议" name="advice">
+            <template v-if="resume.analysis?.scores">
+              <div class="score-row">
+                <div class="score-num">{{ resume.analysis.scores.overall }}</div>
+                <div class="score-detail">
+                  <div>综合建议分 · 规则完整度 {{ resume.analysis.scores.ruleScore }}
+                    <template v-if="resume.analysis.scores.aiScore != null"> · AI 表达 {{ resume.analysis.scores.aiScore }}</template>
+                  </div>
+                  <el-progress :percentage="resume.analysis.scores.overall" :stroke-width="8" color="#D96C00" :show-text="false" />
+                  <p class="muted">规则分由代码检查联系方式/教育/技能/项目/量化成果，AI 分评估表达质量，仅供参考。</p>
+                </div>
+              </div>
+              <div v-if="resume.analysis.keywords?.length" class="kw-row">
+                <el-tag v-for="k in resume.analysis.keywords" :key="k" type="warning" effect="light">{{ k }}</el-tag>
+              </div>
+              <div v-for="h in resume.analysis.highlights || []" :key="h.title" class="advice-card">
+                <el-tag type="success" size="small">亮点</el-tag> <b>{{ h.title }}</b>
+                <p>{{ h.description }}</p>
+                <p v-if="h.evidence" class="evidence">依据：{{ h.evidence }}</p>
+              </div>
+              <div v-for="sg in resume.analysis.suggestions || []" :key="sg.title" class="advice-card">
+                <el-tag type="warning" size="small">建议</el-tag> <b>{{ sg.title }}</b>
+                <p>{{ sg.description }}</p>
+                <p v-if="sg.action" class="evidence">改法：{{ sg.action }}</p>
+                <p v-if="sg.evidence" class="evidence">依据：{{ sg.evidence }}</p>
+              </div>
+              <h3>常规检查</h3>
+              <div v-for="c in resume.analysis.checks || []" :key="c.code" class="check-row">
+                <span :class="['dot', c.status.toLowerCase()]">{{ c.status === 'GREEN' ? '✓' : c.status === 'YELLOW' ? '!' : '×' }}</span>
+                <span><b>{{ c.label }}</b> · {{ c.evidence }}</span>
+              </div>
+            </template>
+            <EmptyState v-else title="还没有动态分析" desc="重新上传一次简历，即可生成评分、优化建议和常规检查。" />
+          </el-tab-pane>
+          <el-tab-pane label="专业知识" name="knowledge"><p class="pre-wrap">{{ resume.professionalKnowledge || '（未提取到）' }}</p></el-tab-pane>
+          <el-tab-pane label="项目经历" name="project"><p class="pre-wrap">{{ resume.projectExperience || '（未提取到）' }}</p></el-tab-pane>
+          <el-tab-pane label="实习经历" name="internship"><p class="pre-wrap">{{ resume.internshipExperience || '（未提取到）' }}</p></el-tab-pane>
+        </el-tabs>
       </div>
     </div>
     <div v-else-if="!loading" class="card">
@@ -58,6 +93,7 @@ const loading = ref(true)
 const resume = ref<ResumeVo | null>(null)
 const previewUrl = ref('')
 const previewText = ref('')
+const activeTab = ref('advice')
 
 const previewType = computed(() => {
   if (!resume.value?.hasFile) return 'none'
@@ -129,4 +165,17 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .preview-img { width: 100%; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; }
 .preview-text { white-space: pre-wrap; word-break: break-word; background: #f5f3ef; border-radius: 12px; padding: 16px; max-height: 560px; overflow: auto; font-size: 13.5px; line-height: 1.75; }
 .ml-2 { margin-left: 8px; }
+.score-row { display: flex; gap: 16px; align-items: center; background: #f5f3ef; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+.score-num { font-size: 36px; font-weight: 800; }
+.score-detail { flex: 1; font-size: 13.5px; }
+.score-detail .muted { margin: 6px 0 0; font-size: 12px; }
+.kw-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.advice-card { border: 1px solid #f0eee9; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.advice-card p { margin: 6px 0 0; font-size: 13px; color: #4a4741; line-height: 1.7; }
+.advice-card .evidence { color: #a39d94; font-size: 12px; }
+.check-row { display: flex; gap: 9px; align-items: flex-start; padding: 8px 2px; border-bottom: 1px solid #f5f3ef; font-size: 13px; }
+.check-row .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+.dot.green { background: #e8f7ef; color: #167a4a; }
+.dot.yellow { background: #fff0dc; color: #a65300; }
+.dot.red { background: #fdebec; color: #b4232a; }
 </style>
