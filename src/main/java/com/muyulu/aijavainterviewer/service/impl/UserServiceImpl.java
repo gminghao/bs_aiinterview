@@ -70,6 +70,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         loginVo.setUsername(user.getUsername());
         loginVo.setUserAccount(user.getUserAccount());
         loginVo.setToken(token);
+        loginVo.setRole(user.getRole() == null ? "USER" : user.getRole());
 
         log.info("用户登录成功，用户ID: {}", user.getId());
         return loginVo;
