@@ -24,6 +24,9 @@ public class User {
     @TableField("password")
     private String password;
 
+    @TableField("role")
+    private String role;
+
     @TableField("resume_id")
     private String resumeId;
 }

@@ -51,6 +51,16 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     private InterviewMessageMapper interviewMessageMapper;
     @Resource
     private InterviewReportMapper interviewReportMapper;
+    @Resource
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    private String extraPrompt() {
+        try {
+            String c = jdbcTemplate.queryForObject(
+                    "select content from prompt_config where config_key='interviewer_extra'", String.class);
+            return c == null || c.isBlank() ? "" : " 管理员附加要求：" + c;
+        } catch (Exception e) { return ""; }
+    }
 
     public static String normalizeType(String t) {
         if (t == null) return "TECH";
@@ -132,7 +142,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         }
         
         log.info("步骤2: 使用RAG增强的AI面试官进行对话");
-        String userInput = persona(type) + ("RELAY".equals(type) ? " 现在第1轮：" + persona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
+        String userInput = persona(type) + extraPrompt() + ("RELAY".equals(type) ? " 现在第1轮：" + persona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
             String.valueOf(chatId), userInput, resumeContent));
     }

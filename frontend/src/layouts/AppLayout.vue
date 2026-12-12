@@ -123,6 +123,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
@@ -132,12 +133,13 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 
-const navItems = [
+const navItems = computed(() => [
   { path: '/', label: '工作台', icon: 'dashboard' },
   { path: '/resume', label: '简历', icon: 'resume' },
   { path: '/interview', label: '模拟面试', icon: 'interview' },
-  { path: '/topics', label: '复盘', icon: 'review' }
-]
+  { path: '/topics', label: '复盘', icon: 'review' },
+  ...(auth.role === 'ADMIN' ? [{ path: '/admin', label: '管理', icon: 'review' }] : [])
+])
 
 function isActive(path: string) {
   if (path === '/') return route.path === '/'
