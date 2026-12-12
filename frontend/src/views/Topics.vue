@@ -10,12 +10,6 @@
           <el-button type="danger" plain :disabled="!data?.count" @click="onClear">清空并重新开始</el-button>
         </span>
       </div>
-      <p v-if="data" class="muted">
-        用户：{{ data.username }} · 来源简历：{{ sourceResume }}
-        <el-tooltip :content="`会话标识：${data.chatId}`" placement="top">
-          <span class="mono">（会话 {{ shortChatId }}）</span>
-        </el-tooltip>
-      </p>
       <el-alert v-if="organizing" type="info" title="技术点整理中：面试刚结束时提取需要几秒，正在自动刷新…" show-icon class="mt-3" />
       <el-skeleton v-if="loading && !data" :rows="3" animated class="mt-3" />
       <div v-else-if="data?.topics?.length" class="mt-3">
@@ -35,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
 import { topicsApi } from '@/api/topics'
@@ -49,15 +43,6 @@ const loading = ref(true)
 const organizing = ref(false)
 let timers: ReturnType<typeof setTimeout>[] = []
 
-const sourceResume = computed(() => {
-  const id = data.value?.chatId ?? ''
-  const idx = id.lastIndexOf('_')
-  return idx > 0 ? id.slice(0, idx) : '本次模拟面试'
-})
-const shortChatId = computed(() => {
-  const id = data.value?.chatId ?? ''
-  return id.length > 18 ? `${id.slice(0, 10)}…${id.slice(-4)}` : id
-})
 
 async function load() {
   loading.value = true
