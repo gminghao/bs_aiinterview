@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <div class="sub-nav"><button type="button" class="" @click="$router.push('/topics')">技术点</button><button type="button" class="" @click="$router.push('/topics/stats')">统计</button><button type="button" class="active" @click="$router.push('/mistakes')">错题本</button></div>
+    <div class="sub-nav"><button type="button" class="" @click="$router.push('/topics')">技术点</button><button type="button" class="" @click="$router.push('/topics/stats')">统计</button><button type="button" class="active" @click="$router.push('/mistakes')">错题本</button><button type="button" @click="$router.push('/history')">面试记录</button></div>
     <div class="page-head"><h1>错题本</h1><p>面试中答错或答得不好的题目，复习时补上你的答案。</p></div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="3" class="mb-4" />
     <div class="card">

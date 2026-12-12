@@ -28,6 +28,15 @@ public class InterviewChat {
     @TableField("created_time")
     private LocalDateTime createdTime;
 
+    @TableField("interview_type")
+    private String interviewType;
+
+    @TableField("title")
+    private String title;
+
+    @TableField("message_count")
+    private Integer messageCount;
+
     @TableField("updated_time")
     private LocalDateTime updatedTime;
 }

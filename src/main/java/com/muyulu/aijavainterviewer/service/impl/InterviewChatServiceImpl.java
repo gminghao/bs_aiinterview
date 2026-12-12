@@ -7,6 +7,11 @@ import com.muyulu.aijavainterviewer.common.constant.RedisKeyConstant;
 import com.muyulu.aijavainterviewer.graph.InterviewGraphState;
 import com.muyulu.aijavainterviewer.common.exception.ResumeException;
 import com.muyulu.aijavainterviewer.mapper.InterviewChatMapper;
+import com.muyulu.aijavainterviewer.mapper.InterviewMessageMapper;
+import com.muyulu.aijavainterviewer.mapper.InterviewReportMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import com.muyulu.aijavainterviewer.model.entity.*;
 import com.muyulu.aijavainterviewer.model.vo.QuestionPoolVO;
 import com.muyulu.aijavainterviewer.model.vo.QuestionVO;
@@ -42,24 +47,69 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     private ResumeService resumeService;
     @Resource
     private InterviewGraphService interviewGraphService;
+    @Resource
+    private InterviewMessageMapper interviewMessageMapper;
+    @Resource
+    private InterviewReportMapper interviewReportMapper;
+
+    public static String normalizeType(String t) {
+        if (t == null) return "TECH";
+        return switch (t.toUpperCase()) { case "HR", "PRESSURE" -> t.toUpperCase(); default -> "TECH"; };
+    }
+    public static String typeLabel(String t) {
+        return switch (normalizeType(t)) { case "HR" -> "HR面"; case "PRESSURE" -> "压力面"; default -> "技术面"; };
+    }
+    public static String persona(String t) {
+        return switch (normalizeType(t)) {
+            case "HR" -> "本场是HR面：侧重职业规划、沟通表达、稳定性、团队协作与求职动机，少问底层技术细节。";
+            case "PRESSURE" -> "本场是压力面：追问尖锐、节奏快、对含糊回答连续深挖，但保持专业、不人身攻击。";
+            default -> "本场是技术面：侧重技术原理、项目细节与工程实践。";
+        };
+    }
+    private void saveMessage(Long chatId, String role, String content) {
+        if (chatId == null || content == null || content.isBlank()) return;
+        InterviewMessage m = new InterviewMessage();
+        m.setChatId(chatId); m.setRole(role); m.setContent(content); m.setCreatedTime(LocalDateTime.now());
+        interviewMessageMapper.insert(m);
+        lambdaUpdate().eq(InterviewChat::getChatId, chatId)
+                .setSql("message_count = coalesce(message_count,0) + 1")
+                .set(InterviewChat::getUpdatedTime, LocalDateTime.now()).update();
+    }
+    private InterviewChat currentChat(Long userId) {
+        return lambdaQuery().eq(InterviewChat::getUserId, userId)
+                .eq(InterviewChat::getStatus, InterviewChatEnum.INTERVIEWING.name())
+                .orderByDesc(InterviewChat::getChatId).last("limit 1").one();
+    }
+    private Flux<String> persistAi(Long chatId, Flux<String> flux) {
+        StringBuilder buf = new StringBuilder();
+        java.util.concurrent.atomic.AtomicBoolean saved = new java.util.concurrent.atomic.AtomicBoolean(false);
+        return flux.doOnNext(buf::append)
+                .doFinally(signal -> {
+                    if (saved.compareAndSet(false, true)) saveMessage(chatId, "ai", buf.toString());
+                });
+    }
 
     @Override
     public Flux<String> startInterviewChat(HttpServletRequest request) {
-        //初始化面试聊天记录
-        InterviewChat interviewChat = new InterviewChat();
+        return startInterviewChat(request, "TECH");
+    }
+
+    @Override
+    public Flux<String> startInterviewChat(HttpServletRequest request, String interviewType) {
         User loginUser = userService.getLoginUser(request);
         requireResume(loginUser);
+        String type = normalizeType(interviewType);
+        InterviewChat interviewChat = new InterviewChat();
         interviewChat.setUserId(loginUser.getId());
         interviewChat.setResumeId(loginUser.getResumeId());
         interviewChat.setStatus(InterviewChatEnum.INTERVIEWING.name());
-        
-        //查询当前用户下这个简历是否为第一次开始聊天
-        log.info("检查用户 {} 的简历 {} 是否已有聊天记录", loginUser.getId(), loginUser.getResumeId());
-        boolean exists = lambdaQuery().eq(InterviewChat::getResumeId, interviewChat.getResumeId()).exists();
-        //如果不存在，则保存
-        if (!exists) {
-            save(interviewChat);
-        }
+        interviewChat.setInterviewType(type);
+        interviewChat.setTitle(typeLabel(type) + " · " + LocalDateTime.now().toString().substring(0, 16).replace('T', ' '));
+        interviewChat.setMessageCount(0);
+        interviewChat.setCreatedTime(LocalDateTime.now());
+        interviewChat.setUpdatedTime(LocalDateTime.now());
+        save(interviewChat);
+        final Long chatId = interviewChat.getChatId();
 
         //从redis中获取简历内容
         log.info("========== 开始面试流程 ==========");
@@ -76,12 +126,9 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         }
         
         log.info("步骤2: 使用RAG增强的AI面试官进行对话");
-        String userInput = "面试官你好，这是我的简历内容：" + resumeContent;
-        return interViewAssistant.chatStreamWithRag(
-            loginUser.getResumeId(), 
-            userInput,
-            resumeContent
-        );
+        String userInput = persona(type) + " 面试官你好，这是我的简历内容：" + resumeContent;
+        return persistAi(chatId, interViewAssistant.chatStreamWithRag(
+            String.valueOf(chatId), userInput, resumeContent));
     }
 
     @Override
@@ -100,14 +147,94 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
             resumeContent = JSONUtil.toJsonStr(resumeFromDB);
         }
         
-        // 使用RAG增强的对话
-        return interViewAssistant.chatStreamWithRag(
-            loginUser.getResumeId(), 
-            userInput,
-            resumeContent
-        );
+        InterviewChat chat = currentChat(loginUser.getId());
+        Long chatId = chat == null ? null : chat.getChatId();
+        saveMessage(chatId, "user", userInput);
+        String typedInput = (chat == null ? "" : persona(chat.getInterviewType()) + " ") + userInput;
+        return persistAi(chatId, interViewAssistant.chatStreamWithRag(
+            chatId == null ? loginUser.getResumeId() : String.valueOf(chatId), typedInput, resumeContent));
     }
     
+    @Override
+    public Map<String, Object> finishInterview(HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        InterviewChat chat = currentChat(loginUser.getId());
+        if (chat == null) {
+            InterviewChat last = lambdaQuery().eq(InterviewChat::getUserId, loginUser.getId())
+                    .orderByDesc(InterviewChat::getChatId).last("limit 1").one();
+            if (last != null && interviewReportMapper.selectCount(new LambdaQueryWrapper<InterviewReport>()
+                    .eq(InterviewReport::getChatId, last.getChatId())) > 0) {
+                return historyDetail(request, last.getChatId());
+            }
+            throw new ResumeException(30003, "没有进行中的面试");
+        }
+        if (interviewReportMapper.selectCount(new LambdaQueryWrapper<InterviewReport>()
+                .eq(InterviewReport::getChatId, chat.getChatId())) > 0) {
+            return historyDetail(request, chat.getChatId());
+        }
+        List<InterviewMessage> msgs = interviewMessageMapper.selectList(
+                new LambdaQueryWrapper<InterviewMessage>().eq(InterviewMessage::getChatId, chat.getChatId()).orderByAsc(InterviewMessage::getId));
+        StringBuilder transcript = new StringBuilder();
+        for (InterviewMessage m : msgs) transcript.append("ai".equals(m.getRole()) ? "面试官：" : "候选人：").append(m.getContent()).append("\n");
+        Integer resumeScore = null;
+        Resume resume = resumeService.lambdaQuery().eq(Resume::getResumeId, loginUser.getResumeId()).one();
+        if (resume != null && resume.getAnalysisJson() != null) {
+            try { resumeScore = JSONUtil.parseObj(resume.getAnalysisJson()).getJSONObject("scores").getInt("overall"); } catch (Exception ignored) {}
+        }
+        InterviewReport report = new InterviewReport();
+        report.setChatId(chat.getChatId()); report.setUserId(loginUser.getId());
+        report.setResumeScore(resumeScore); report.setCreatedTime(LocalDateTime.now());
+        try {
+            String out = interViewAssistant.chat("report-" + chat.getChatId(),
+                "根据以下" + typeLabel(chat.getInterviewType()) + "对话生成面试报告，只输出JSON：{\"overallScore\":0-100整数,\"summary\":\"总结\",\"strengths\":\"优点\",\"weaknesses\":\"不足\",\"suggestions\":\"改进建议\"}。对话：\n" + transcript);
+            int a = out.indexOf('{'), b = out.lastIndexOf('}');
+            cn.hutool.json.JSONObject j = JSONUtil.parseObj(out.substring(a, b + 1));
+            report.setOverallScore(Math.max(0, Math.min(100, j.getInt("overallScore", 60))));
+            report.setSummary(j.getStr("summary")); report.setStrengths(j.getStr("strengths"));
+            report.setWeaknesses(j.getStr("weaknesses")); report.setSuggestions(j.getStr("suggestions"));
+        } catch (Exception e) {
+            log.warn("报告生成失败，规则兜底", e);
+            long answers = msgs.stream().filter(m -> "user".equals(m.getRole())).count();
+            report.setOverallScore((int) Math.min(85, 50 + answers * 5));
+            report.setSummary("共完成 " + answers + " 轮回答（AI报告生成失败，此为规则兜底评分）。");
+            report.setStrengths("完成本场面试对话"); report.setWeaknesses("待复盘"); report.setSuggestions("结合对话逐题复盘");
+        }
+        interviewReportMapper.insert(report);
+        chat.setStatus("FINISHED"); chat.setUpdatedTime(LocalDateTime.now()); updateById(chat);
+        return historyDetail(request, chat.getChatId());
+    }
+
+    @Override
+    public List<Map<String, Object>> history(HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        return lambdaQuery().eq(InterviewChat::getUserId, loginUser.getId())
+                .orderByDesc(InterviewChat::getChatId).last("limit 50").list().stream().map(c -> {
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("chatId", c.getChatId()); m.put("title", c.getTitle());
+                    m.put("interviewType", c.getInterviewType()); m.put("status", c.getStatus());
+                    m.put("messageCount", c.getMessageCount()); m.put("createdTime", c.getCreatedTime());
+                    InterviewReport r = interviewReportMapper.selectOne(new LambdaQueryWrapper<InterviewReport>().eq(InterviewReport::getChatId, c.getChatId()));
+                    if (r != null) { m.put("overallScore", r.getOverallScore()); m.put("resumeScore", r.getResumeScore()); }
+                    return m;
+                }).toList();
+    }
+
+    @Override
+    public Map<String, Object> historyDetail(HttpServletRequest request, Long chatId) {
+        User loginUser = userService.getLoginUser(request);
+        InterviewChat chat = lambdaQuery().eq(InterviewChat::getChatId, chatId)
+                .eq(InterviewChat::getUserId, loginUser.getId()).one();
+        if (chat == null) throw new ResumeException(30004, "面试记录不存在");
+        Map<String, Object> m = new HashMap<>();
+        m.put("chatId", chat.getChatId()); m.put("title", chat.getTitle());
+        m.put("interviewType", chat.getInterviewType()); m.put("status", chat.getStatus());
+        m.put("createdTime", chat.getCreatedTime());
+        m.put("messages", interviewMessageMapper.selectList(new LambdaQueryWrapper<InterviewMessage>()
+                .eq(InterviewMessage::getChatId, chatId).orderByAsc(InterviewMessage::getId)));
+        m.put("report", interviewReportMapper.selectOne(new LambdaQueryWrapper<InterviewReport>().eq(InterviewReport::getChatId, chatId)));
+        return m;
+    }
+
     @Override
     public QuestionPoolVO generateQuestionPool(HttpServletRequest request,
                                               MultipartFile resumeFile,

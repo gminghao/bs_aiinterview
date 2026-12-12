@@ -146,7 +146,8 @@ function isActive(path: string) {
       route.path === '/topics' ||
       route.path.startsWith('/topics/') ||
       route.path === '/mistakes' ||
-      route.path.startsWith('/mistakes/')
+      route.path.startsWith('/mistakes/') ||
+      route.path === '/history'
     )
   }
   return route.path === path || route.path.startsWith(`${path}/`)
