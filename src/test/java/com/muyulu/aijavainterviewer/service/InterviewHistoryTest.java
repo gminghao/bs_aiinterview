@@ -31,6 +31,14 @@ class InterviewHistoryTest {
         assertEquals("TECH", InterviewChatServiceImpl.normalizeType("unknown"));
         assertEquals("TECH", InterviewChatServiceImpl.normalizeType(null));
     }
+    @Test void relayRounds() {
+        assertEquals("TECH", InterviewChatServiceImpl.relayRound(0));
+        assertEquals("TECH", InterviewChatServiceImpl.relayRound(2));
+        assertEquals("HR", InterviewChatServiceImpl.relayRound(3));
+        assertEquals("HR", InterviewChatServiceImpl.relayRound(5));
+        assertEquals("PRESSURE", InterviewChatServiceImpl.relayRound(6));
+        assertEquals("RELAY", InterviewChatServiceImpl.normalizeType("relay"));
+    }
     @Test void personaDiffers() {
         assertTrue(InterviewChatServiceImpl.persona("HR").contains("HR面"));
         assertTrue(InterviewChatServiceImpl.persona("PRESSURE").contains("压力面"));
