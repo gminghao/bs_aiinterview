@@ -50,8 +50,16 @@
           </div>
         </div>
         <div class="mt-3">
+          <el-radio-group v-model="interviewType" :disabled="started" class="mb-4">
+            <el-radio-button value="TECH">技术面</el-radio-button>
+            <el-radio-button value="HR">HR面</el-radio-button>
+            <el-radio-button value="PRESSURE">压力面</el-radio-button>
+          </el-radio-group>
+          <div>
           <el-button type="primary" :loading="streaming || !resumeChecked" :disabled="started || !resumeChecked || !hasResume" @click="onStart">开始面试</el-button>
+          <el-button :disabled="!started || streaming" :loading="finishing" @click="onFinish">结束并生成报告</el-button>
           <el-button :disabled="!started" @click="onReset">重新开始</el-button>
+          </div>
         </div>
         <p class="muted mt-3">限流提示：start 10 次/2 秒、continue 20 次/5 秒，频繁发送会被后端限流。</p>
       </div>
@@ -119,6 +127,8 @@ const pool = ref(useInterviewStore().pool)
 const poolFile = ref<File | null>(null)
 const poolFiles = ref<UploadFile[]>([])
 const questionCount = ref(20)
+const interviewType = ref('TECH')
+const finishing = ref(false)
 const poolLoading = ref(false)
 const interviewStore = useInterviewStore()
 
@@ -183,7 +193,7 @@ async function onStart() {
   messages.value = [target]
   started.value = true
   interviewStore.started = true
-  stream('/api/interview-chat/start', {}, target)
+  stream('/api/interview-chat/start', { interviewType: interviewType.value }, target)
 }
 async function onContinue() {
   if (recording.value) recognition?.stop()
@@ -194,6 +204,16 @@ async function onContinue() {
   const target: Msg = { role: 'ai', text: '' }
   messages.value.push(target)
   stream('/api/interview-chat/continue', { userInput: text }, target)
+}
+async function onFinish() {
+  finishing.value = true
+  try {
+    const d = await interviewApi.finish()
+    ElMessage.success(`报告已生成，面试评分 ${d.report?.overallScore ?? '-'} 分，已存入复盘-面试记录`)
+    started.value = false
+    interviewStore.started = false
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '生成报告失败') }
+  finally { finishing.value = false }
 }
 function onReset() {
   if (recording.value) recognition?.stop()

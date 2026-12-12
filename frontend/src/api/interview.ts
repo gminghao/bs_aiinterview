@@ -13,6 +13,9 @@ export const interviewApi = {
   generatePoolFromCurrent(questionCount = 20) {
     return unwrap<QuestionPoolVO>(http.post('/interview-chat/generate-pool-current', null, { params: { questionCount } }))
   },
+  finish() { return unwrap<any>(http.post('/interview-chat/finish')) },
+  history() { return unwrap<any[]>(http.get('/interview-chat/history')) },
+  historyDetail(chatId: number) { return unwrap<any>(http.get(`/interview-chat/history/${chatId}`)) },
   preloadPool() {
     return unwrap<QuestionPoolVO>(http.post('/interview-chat/preload-pool'))
   }

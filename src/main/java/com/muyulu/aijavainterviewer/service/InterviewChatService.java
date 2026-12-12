@@ -14,6 +14,10 @@ public interface InterviewChatService extends IService<InterviewChat> {
      * @return
      */
     public Flux<String> startInterviewChat(HttpServletRequest request);
+    Flux<String> startInterviewChat(HttpServletRequest request, String interviewType);
+    java.util.Map<String, Object> finishInterview(HttpServletRequest request);
+    java.util.List<java.util.Map<String, Object>> history(HttpServletRequest request);
+    java.util.Map<String, Object> historyDetail(HttpServletRequest request, Long chatId);
 
     /**
      * 继续面试聊天

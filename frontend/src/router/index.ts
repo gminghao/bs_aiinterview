@@ -14,7 +14,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'interview', name: 'interview', component: () => import('@/views/Interview.vue') },
       { path: 'topics', name: 'topics', component: () => import('@/views/Topics.vue') },
       { path: 'topics/stats', name: 'topics-stats', component: () => import('@/views/Stats.vue') },
-      { path: 'mistakes', name: 'mistakes', component: () => import('@/views/Mistakes.vue') }
+      { path: 'mistakes', name: 'mistakes', component: () => import('@/views/Mistakes.vue') },
+      { path: 'history', name: 'history', component: () => import('@/views/History.vue') }
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/' }

@@ -3,6 +3,7 @@ package com.muyulu.aijavainterviewer.controller;
 import com.muyulu.aijavainterviewer.common.annotation.RateLimit;
 import com.muyulu.aijavainterviewer.common.annotation.RequireLogin;
 import com.muyulu.aijavainterviewer.model.vo.QuestionPoolVO;
+import com.muyulu.aijavainterviewer.common.Result;
 import com.muyulu.aijavainterviewer.service.InterviewChatService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,8 +28,27 @@ public class InterviewChatController {
         limitType = RateLimit.LimitType.USER,
         message = "面试开始过于频繁，请稍后再试"
     )
-    public Flux<String> startInterviewChat(HttpServletRequest request) {
-        return interviewChatService.startInterviewChat(request);
+    public Flux<String> startInterviewChat(HttpServletRequest request,
+            @RequestParam(value = "interviewType", defaultValue = "TECH") String interviewType) {
+        return interviewChatService.startInterviewChat(request, interviewType);
+    }
+
+    @PostMapping("/finish")
+    @RequireLogin
+    public Result<?> finish(HttpServletRequest request) {
+        return Result.success(interviewChatService.finishInterview(request));
+    }
+
+    @GetMapping("/history")
+    @RequireLogin
+    public Result<?> history(HttpServletRequest request) {
+        return Result.success(interviewChatService.history(request));
+    }
+
+    @GetMapping("/history/{chatId}")
+    @RequireLogin
+    public Result<?> historyDetail(HttpServletRequest request, @PathVariable Long chatId) {
+        return Result.success(interviewChatService.historyDetail(request, chatId));
     }
 
     @PostMapping(value = "/continue", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
