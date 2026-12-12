@@ -69,6 +69,16 @@
           <el-tab-pane label="专业知识" name="knowledge"><p class="pre-wrap">{{ resume.professionalKnowledge || '（未提取到）' }}</p></el-tab-pane>
           <el-tab-pane label="项目经历" name="project"><p class="pre-wrap">{{ resume.projectExperience || '（未提取到）' }}</p></el-tab-pane>
           <el-tab-pane label="实习经历" name="internship"><p class="pre-wrap">{{ resume.internshipExperience || '（未提取到）' }}</p></el-tab-pane>
+          <el-tab-pane label="MD 编辑" name="md">
+            <el-input v-model="mdContent" type="textarea" :rows="14" placeholder="Markdown 简历内容" />
+            <div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap">
+              <el-button type="primary" :loading="mdSaving" @click="onSaveMd">保存并重新评分</el-button>
+              <el-button :loading="rewriting" @click="onRewrite">AI 改写全文</el-button>
+              <el-button @click="onExportMd">导出 MD</el-button>
+            </div>
+            <p class="muted mt-2">预览</p>
+            <div class="md-preview" v-html="safeMarkdown(mdContent)" />
+          </el-tab-pane>
         </el-tabs>
       </div>
     </div>
@@ -84,6 +94,7 @@ import { ElMessage, type UploadFile } from 'element-plus'
 import StepProgress from '@/components/StepProgress.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { resumeApi } from '@/api/resume'
+import { safeMarkdown } from '@/utils/safeMarkdown'
 import type { ResumeVo } from '@/types/backend'
 
 const fileList = ref<UploadFile[]>([])
@@ -94,6 +105,25 @@ const resume = ref<ResumeVo | null>(null)
 const previewUrl = ref('')
 const previewText = ref('')
 const activeTab = ref('advice')
+const mdContent = ref('')
+const mdSaving = ref(false)
+const rewriting = ref(false)
+async function loadMd() { try { mdContent.value = (await resumeApi.markdown()) || '' } catch { /* ignore */ } }
+async function onSaveMd() {
+  mdSaving.value = true
+  try { const a = await resumeApi.saveMarkdown(mdContent.value); if (resume.value) resume.value.analysis = a; ElMessage.success('已保存，评分已更新') }
+  catch (e) { ElMessage.error(e instanceof Error ? e.message : '保存失败') } finally { mdSaving.value = false }
+}
+async function onRewrite() {
+  if (!mdContent.value.trim()) return
+  rewriting.value = true
+  try { mdContent.value = await resumeApi.rewrite(mdContent.value); ElMessage.success('改写完成，确认后保存') }
+  catch (e) { ElMessage.error(e instanceof Error ? e.message : '改写失败') } finally { rewriting.value = false }
+}
+function onExportMd() {
+  const blob = new Blob([mdContent.value], { type: 'text/markdown;charset=utf-8' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '简历.md'; a.click(); URL.revokeObjectURL(a.href)
+}
 const highlightedText = computed(() => {
   const esc = previewText.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const kws = (resume.value?.analysis?.keywords || []).filter(Boolean)
@@ -158,6 +188,7 @@ async function onDownload() {
   URL.revokeObjectURL(url)
 }
 onMounted(async () => {
+  void loadMd()
   try {
     resume.value = await resumeApi.current()
     await loadPreview()
@@ -176,6 +207,7 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .preview-img { width: 100%; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; }
 .preview-text { white-space: pre-wrap; word-break: break-word; background: #f5f3ef; border-radius: 12px; padding: 16px; max-height: 560px; overflow: auto; font-size: 13.5px; line-height: 1.75; }
 .ml-2 { margin-left: 8px; }
+.md-preview { border:1px solid var(--lj-border); border-radius:12px; padding:14px; margin-top:8px; line-height:1.7; }
 .preview-text :deep(mark.kw) { background: #fff0dc; color: #a65300; border-radius: 4px; padding: 0 3px; }
 .score-row { display: flex; gap: 16px; align-items: center; background: #f5f3ef; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .score-num { font-size: 36px; font-weight: 800; }
