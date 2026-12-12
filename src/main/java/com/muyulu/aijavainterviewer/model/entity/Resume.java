@@ -47,6 +47,8 @@ public class Resume {
 
     @TableField("analysis_json")
     private String analysisJson;
+    @TableField("markdown_content")
+    private String markdownContent;
 
     @TableField("create_time")
     private LocalDateTime createTime;

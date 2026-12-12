@@ -44,6 +44,64 @@ public class ResumeController {
     private ResumeFileStorage resumeFileStorage;
     @Resource
     private ResumeRuleChecker resumeRuleChecker;
+    @Resource
+    private com.muyulu.aijavainterviewer.assistant.InterViewAssistant interViewAssistant;
+
+    private Resume myResume(HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
+        if (u.getResumeId() == null) return null;
+        return resumeService.lambdaQuery().eq(Resume::getResumeId, u.getResumeId()).one();
+    }
+    static String toMarkdown(Resume r) {
+        return "# 个人简历\n\n## 专业知识\n\n" + nullToEmpty(r.getProfessionalKnowledge())
+                + "\n\n## 项目经验\n\n" + nullToEmpty(r.getProjectExperience())
+                + "\n\n## 实习经验\n\n" + nullToEmpty(r.getInternshipExperience()) + "\n";
+    }
+    private static String nullToEmpty(String s) { return s == null ? "" : s; }
+
+    @GetMapping("/markdown")
+    @RequireLogin
+    public Result<String> markdown(HttpServletRequest request) {
+        Resume r = myResume(request);
+        if (r == null) return Result.success(null);
+        return Result.success(r.getMarkdownContent() != null && !r.getMarkdownContent().isBlank()
+                ? r.getMarkdownContent() : toMarkdown(r));
+    }
+
+    @PutMapping("/markdown")
+    @RequireLogin
+    public Result<?> saveMarkdown(@RequestBody java.util.Map<String, String> body, HttpServletRequest request) {
+        Resume r = myResume(request);
+        if (r == null) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30001, "请先上传简历");
+        String md = body.getOrDefault("content", "");
+        r.setMarkdownContent(md);
+        // 保存后按新内容重跑规则检查并更新综合分（AI 分沿用上次）
+        try {
+            ResumeRuleChecker.Result rule = resumeRuleChecker.check(md,
+                    r.getProfessionalKnowledge(), r.getProjectExperience(), r.getInternshipExperience());
+            Map<String, Object> ai = null;
+            if (r.getAnalysisJson() != null) {
+                ai = JSONUtil.parseObj(r.getAnalysisJson());
+            }
+            Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, ai);
+            r.setAnalysisJson(JSONUtil.toJsonStr(analysis));
+        } catch (Exception e) { log.warn("保存后重评分失败: {}", e.getMessage()); }
+        resumeService.updateById(r);
+        return Result.success("已保存并重新评分", JSONUtil.parseObj(r.getAnalysisJson()));
+    }
+
+    @PostMapping("/rewrite")
+    @RequireLogin
+    @RateLimit(name = "resume_rewrite", capacity = 10, rate = 2,
+            limitType = RateLimit.LimitType.USER, message = "改写过于频繁，请稍后再试")
+    public Result<String> rewrite(@RequestBody java.util.Map<String, String> body, HttpServletRequest request) {
+        userService.getLoginUser(request);
+        String text = body.getOrDefault("text", "").trim();
+        if (text.isEmpty()) return Result.success("");
+        String out = interViewAssistant.chat("rewrite-" + System.nanoTime(),
+                "把下面这段简历内容改写得更专业、量化、动词开头，只输出改写结果，不要解释：\n" + text);
+        return Result.success(out.trim());
+    }
 
     @PostMapping("/create")
     @Transactional

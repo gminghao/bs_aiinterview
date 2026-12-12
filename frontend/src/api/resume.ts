@@ -13,6 +13,9 @@ export const resumeApi = {
   current() {
     return unwrap<ResumeVo | null>(http.get('/resume/current'))
   },
+  markdown() { return unwrap<string | null>(http.get('/resume/markdown')) },
+  saveMarkdown(content: string) { return unwrap<any>(http.put('/resume/markdown', { content })) },
+  rewrite(text: string) { return unwrap<string>(http.post('/resume/rewrite', { text })) },
   async fileBlob(): Promise<Blob> {
     const res = await http.get('/resume/file', { responseType: 'blob' })
     return res.data as Blob
