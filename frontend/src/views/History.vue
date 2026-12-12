@@ -42,7 +42,7 @@ import { safeMarkdown } from '@/utils/safeMarkdown'
 const loading = ref(true)
 const list = ref<any[]>([])
 const detail = ref<any>(null)
-const typeLabel = (t: string) => (t === 'HR' ? 'HR面' : t === 'PRESSURE' ? '压力面' : '技术面')
+const typeLabel = (t: string) => (t === 'HR' ? 'HR面' : t === 'PRESSURE' ? '压力面' : t === 'RELAY' ? '轮询制' : '技术面')
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 async function open(id: number) {
   try { detail.value = await interviewApi.historyDetail(id) } catch (e) { ElMessage.error(e instanceof Error ? e.message : '加载失败') }

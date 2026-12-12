@@ -54,17 +54,23 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
 
     public static String normalizeType(String t) {
         if (t == null) return "TECH";
-        return switch (t.toUpperCase()) { case "HR", "PRESSURE" -> t.toUpperCase(); default -> "TECH"; };
+        return switch (t.toUpperCase()) { case "HR", "PRESSURE", "RELAY" -> t.toUpperCase(); default -> "TECH"; };
     }
     public static String typeLabel(String t) {
-        return switch (normalizeType(t)) { case "HR" -> "HR面"; case "PRESSURE" -> "压力面"; default -> "技术面"; };
+        return switch (normalizeType(t)) { case "HR" -> "HR面"; case "PRESSURE" -> "压力面"; case "RELAY" -> "轮询制面试"; default -> "技术面"; };
     }
     public static String persona(String t) {
         return switch (normalizeType(t)) {
             case "HR" -> "本场是HR面：侧重职业规划、沟通表达、稳定性、团队协作与求职动机，少问底层技术细节。";
             case "PRESSURE" -> "本场是压力面：追问尖锐、节奏快、对含糊回答连续深挖，但保持专业、不人身攻击。";
+            case "RELAY" -> "本场是轮询制面试：技术面、HR面、压力面三位面试官接力，共用同一份记录，前一轮问过的不重复问。";
             default -> "本场是技术面：侧重技术原理、项目细节与工程实践。";
         };
+    }
+    public static String relayRound(int answeredCount) {
+        if (answeredCount < 3) return "TECH";
+        if (answeredCount < 6) return "HR";
+        return "PRESSURE";
     }
     private void saveMessage(Long chatId, String role, String content) {
         if (chatId == null || content == null || content.isBlank()) return;
@@ -126,7 +132,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         }
         
         log.info("步骤2: 使用RAG增强的AI面试官进行对话");
-        String userInput = persona(type) + " 面试官你好，这是我的简历内容：" + resumeContent;
+        String userInput = persona(type) + ("RELAY".equals(type) ? " 现在第1轮：" + persona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
             String.valueOf(chatId), userInput, resumeContent));
     }
@@ -150,7 +156,18 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         InterviewChat chat = currentChat(loginUser.getId());
         Long chatId = chat == null ? null : chat.getChatId();
         saveMessage(chatId, "user", userInput);
-        String typedInput = (chat == null ? "" : persona(chat.getInterviewType()) + " ") + userInput;
+        String typedInput;
+        if (chat != null && "RELAY".equals(chat.getInterviewType())) {
+            long answered = interviewMessageMapper.selectCount(new LambdaQueryWrapper<InterviewMessage>()
+                    .eq(InterviewMessage::getChatId, chatId).eq(InterviewMessage::getRole, "user"));
+            String round = relayRound((int) answered);
+            boolean switched = answered == 3 || answered == 6;
+            typedInput = persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + persona(round)
+                    + (switched ? " 本轮刚切换面试官，请先简短自我介绍并承接前面的对话，不要重复已问问题。" : "")
+                    + " " + userInput;
+        } else {
+            typedInput = (chat == null ? "" : persona(chat.getInterviewType()) + " ") + userInput;
+        }
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
             chatId == null ? loginUser.getResumeId() : String.valueOf(chatId), typedInput, resumeContent));
     }

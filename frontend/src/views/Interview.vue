@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-head"><h1>模拟面试</h1><p>AI 面试官按你的简历与 RAG 知识库出题，回答以流式方式逐字显示。</p></div>
+    <div class="page-head"><h1>模拟面试</h1><p>AI 面试官按你的简历与 RAG 知识库出题。轮询制为技术面→HR面→压力面接力，每轮 3 问，共用一份记录。</p></div>
     <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="2" class="mb-4" />
     <el-alert v-if="resumeChecked && !hasResume" type="warning" title="尚未上传简历：开始面试需要先上传简历，未上传时已禁用开始按钮。" show-icon class="mb-4">
       <el-button size="small" type="primary" class="mt-2" @click="$router.push('/resume')">去上传简历</el-button>
@@ -51,6 +51,7 @@
         </div>
         <div class="mt-3">
           <el-radio-group v-model="interviewType" :disabled="started" class="mb-4">
+            <el-radio-button value="RELAY">轮询制</el-radio-button>
             <el-radio-button value="TECH">技术面</el-radio-button>
             <el-radio-button value="HR">HR面</el-radio-button>
             <el-radio-button value="PRESSURE">压力面</el-radio-button>
@@ -127,7 +128,7 @@ const pool = ref(useInterviewStore().pool)
 const poolFile = ref<File | null>(null)
 const poolFiles = ref<UploadFile[]>([])
 const questionCount = ref(20)
-const interviewType = ref('TECH')
+const interviewType = ref('RELAY')
 const finishing = ref(false)
 const poolLoading = ref(false)
 const interviewStore = useInterviewStore()
