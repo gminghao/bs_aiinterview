@@ -47,7 +47,7 @@ public class InterViewAssistant {
     // Redis Key 前缀: interview:asked_topics:{chatId}
     private static final String ASKED_TOPICS_KEY_PREFIX = "interview:asked_topics:";
     // 已提问技术点的过期时间: 24小时
-    private static final long ASKED_TOPICS_EXPIRE_HOURS = 24;
+    private static final long ASKED_TOPICS_EXPIRE_HOURS = 24 * 30;
 
     public InterViewAssistant(@Qualifier("dashScopeChatModel") ChatModel chatModel) {
         ChatMemoryRepository chatMemoryRepository = new InMemoryChatMemoryRepository();
@@ -216,7 +216,7 @@ public class InterViewAssistant {
             "HashMap|ConcurrentHashMap|ArrayList|AQS|" +
             "synchronized|volatile|ThreadLocal|" +
             "B\\+树|MVCC|死锁|慢查询|Docker|Kubernetes|Nginx|" +
-            "集合|泛型|反射|注解|异常|IO|NIO|序列化)",
+            "集合|泛型|反射|注解|异常|IO|NIO|序列化|RAG|向量|pgvector|Embedding|大模型|提示词|Vue|TypeScript|JWT|MyBatis|PostgreSQL|分块|召回|幻觉)",
             Pattern.CASE_INSENSITIVE
         );
         

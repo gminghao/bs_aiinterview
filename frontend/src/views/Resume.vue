@@ -1,16 +1,29 @@
 <template>
   <div class="page">
-    <div class="page-head"><h1>简历</h1><p>上传 PDF、Markdown、TXT 或图片简历，AI 会解析出专业知识、项目与实习经历，用于生成面试题。</p></div>
-    <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="0" class="mb-4" />
-    <div class="card">
-      <h2>{{ resume ? '重新上传简历' : '上传简历' }}</h2>
-      <el-alert type="info" :closable="false" class="mb-4">上传后会触发简历解析（AI 提取结构化信息），原文件会保存，刷新页面也能回显预览。</el-alert>
-      <el-upload :auto-upload="false" :on-change="onFileChange" :file-list="fileList" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1">
-        <el-button type="primary">选择文件（PDF / Markdown / TXT / 图片）</el-button>
+    <div class="page-head"><h1>简历</h1><p>点卡片切换，面试用当前这份</p></div>
+    <StatusBar page="resume" />
+    <div v-if="resumeList.length" class="resume-cards">
+      <div v-for="r in resumeList" :key="r.id" class="card resume-card" :class="{ current: r.isCurrent }" @click="onActivate(r)">
+        <span v-if="r.isCurrent" class="cur-badge">当前</span>
+        <b>{{ r.title || r.originalFilename }}</b>
+        <p class="muted">{{ r.originalFilename }}</p>
+        <p v-if="r.score != null">综合 <b class="card-score">{{ r.score }}</b> 分</p>
+        <p v-else class="muted">暂无评分</p>
+        <div class="card-actions" @click.stop>
+          <el-button v-if="!r.isCurrent" size="small" type="primary" @click="onActivate(r)">设为当前</el-button>
+          <el-button size="small" @click="onRename(r)">重命名</el-button>
+          <el-button size="small" type="danger" plain @click="onDelete(r)">删除</el-button>
+        </div>
+      </div>
+    </div>
+    <div class="upload-block">
+      <el-upload :auto-upload="false" :on-change="onFileChange" :file-list="fileList" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1" :show-file-list="false">
+        <div class="upload-inner"><b>+ 上传新简历</b> <span class="muted">PDF / MD / TXT / 图片</span></div>
       </el-upload>
-      <el-button type="success" :loading="uploading" :disabled="!selectedFile" class="mt-3" @click="onUpload">上传并解析</el-button>
-      <p v-if="loading" class="muted mt-3">正在加载已保存的简历…</p>
-      <p v-else class="muted mt-3">当前状态：{{ resume ? '已上传简历' : '尚未上传简历' }}</p>
+      <div v-if="selectedFile" class="upload-actions">
+        <span class="muted">{{ selectedFile.name }}</span>
+        <el-button type="primary" :loading="uploading" @click="onUpload">上传并解析</el-button>
+      </div>
     </div>
 
     <div v-if="resume" class="resume-grid">
@@ -91,7 +104,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, type UploadFile } from 'element-plus'
-import StepProgress from '@/components/StepProgress.vue'
+import StatusBar from '@/components/StatusBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { resumeApi } from '@/api/resume'
 import { safeMarkdown } from '@/utils/safeMarkdown'
@@ -106,12 +119,18 @@ const previewUrl = ref('')
 const previewText = ref('')
 const activeTab = ref('advice')
 const mdContent = ref('')
+const resumeList = ref<any[]>([])
+async function loadList() { try { resumeList.value = await resumeApi.list() } catch { resumeList.value = [] } }
+async function reloadCurrent() { resume.value = await resumeApi.current(); await loadPreview(); await loadMd(); await loadList(); await loadList() }
+async function onActivate(r: any) { if (r.isCurrent) return; await resumeApi.activate(r.id); await reloadCurrent(); ElMessage.success('已切换当前简历') }
+async function onDelete(r: any) { try { await resumeApi.remove(r.id); await reloadCurrent(); ElMessage.success('已删除') } catch (e) { ElMessage.error(e instanceof Error ? e.message : '删除失败') } }
+async function onRename(r: any) { const t = window.prompt('简历名称', r.title || ''); if (!t) return; await resumeApi.rename(r.id, t); await loadList() }
 const mdSaving = ref(false)
 const rewriting = ref(false)
 async function loadMd() { try { mdContent.value = (await resumeApi.markdown()) || '' } catch { /* ignore */ } }
 async function onSaveMd() {
   mdSaving.value = true
-  try { const a = await resumeApi.saveMarkdown(mdContent.value); if (resume.value) resume.value.analysis = a; ElMessage.success('已保存，评分已更新') }
+  try { const a = await resumeApi.saveMarkdown(mdContent.value); if (a && resume.value) resume.value.analysis = a; await reloadCurrent(); ElMessage.success('已保存，评分已更新') }
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '保存失败') } finally { mdSaving.value = false }
 }
 async function onRewrite() {
@@ -170,7 +189,7 @@ async function onUpload() {
   uploading.value = true
   try {
     resume.value = await resumeApi.create(selectedFile.value)
-    await loadPreview()
+    await loadPreview(); await loadMd(); await loadList()
     ElMessage.success('简历上传并解析成功')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '上传失败')
@@ -188,7 +207,7 @@ async function onDownload() {
   URL.revokeObjectURL(url)
 }
 onMounted(async () => {
-  void loadMd()
+  void loadMd(); void loadList()
   try {
     resume.value = await resumeApi.current()
     await loadPreview()
@@ -222,4 +241,11 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .dot.green { background: #e8f7ef; color: #167a4a; }
 .dot.yellow { background: #fff0dc; color: #a65300; }
 .dot.red { background: #fdebec; color: #b4232a; }
+.resume-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.resume-card{cursor:pointer;position:relative}.resume-card.current{border:2px solid #141414}
+.cur-badge{position:absolute;top:10px;right:10px;background:#141414;color:#fff;font-size:11px;border-radius:999px;padding:2px 8px}
+.card-score{font-size:20px}.card-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+@media(max-width:640px){.resume-cards{grid-template-columns:1fr 1fr}}
+.upload-block{background:#F5F3EF;border:1.5px dashed #C9C2B4;border-radius:14px;padding:18px;text-align:center;margin-bottom:16px}
+.upload-inner{cursor:pointer;font-size:15px}.upload-actions{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:12px;flex-wrap:wrap}
 </style>

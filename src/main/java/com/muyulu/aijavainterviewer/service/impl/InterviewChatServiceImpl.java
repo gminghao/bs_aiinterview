@@ -173,7 +173,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
             String round = relayRound((int) answered);
             boolean switched = answered == 3 || answered == 6;
             typedInput = persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + persona(round)
-                    + (switched ? " 本轮刚切换面试官，请先简短自我介绍并承接前面的对话，不要重复已问问题。" : "")
+                    + (switched ? " 本轮刚切换面试官，请先用一句话自我介绍，紧接着在同一条消息里提出你的第一个问题（HR面先请候选人自我介绍），不要只说交接语就停下等回复，不要重复已问问题。" : "")
                     + " " + userInput;
         } else {
             typedInput = (chat == null ? "" : persona(chat.getInterviewType()) + " ") + userInput;

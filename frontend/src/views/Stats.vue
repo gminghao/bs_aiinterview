@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="sub-nav"><button type="button" class="" @click="$router.push('/topics')">技术点</button><button type="button" class="active" @click="$router.push('/topics/stats')">统计</button><button type="button" class="" @click="$router.push('/mistakes')">错题本</button><button type="button" @click="$router.push('/history')">面试记录</button></div>
-    <div class="page-head"><h1>技术点统计</h1><p>已提问技术点的分类统计（后端按关键词规则归类）。</p></div>
+    <div class="page-head"><h1>技术点统计</h1><p>已提问技术点分类</p></div>
     <div v-if="loading" class="card"><el-skeleton :rows="5" animated /></div>
     <div v-else-if="data" class="grid-3">
       <div class="card"><p class="stat-label">技术点总数</p><p class="stat-num">{{ data.totalCount }}</p></div>

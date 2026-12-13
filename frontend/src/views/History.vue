@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="sub-nav"><button type="button" @click="$router.push('/topics')">技术点</button><button type="button" @click="$router.push('/topics/stats')">统计</button><button type="button" @click="$router.push('/mistakes')">错题本</button><button type="button" class="active">面试记录</button></div>
-    <div class="page-head"><h1>面试记录</h1><p>每场面试的对话、报告与简历评分都保存在服务端，刷新或换设备也能查看。</p></div>
+    <div class="page-head"><h1>面试记录</h1><p>对话与报告，服务端保存</p></div>
     <div class="grid-2" style="align-items:start">
       <div class="card">
         <h2>历史场次</h2>
@@ -19,9 +19,9 @@
           <div v-if="detail.report" class="report">
             <p class="score">{{ detail.report.overallScore }}<span class="muted"> / 100 面试评分</span><span v-if="detail.report.resumeScore != null" class="muted"> · 简历评分 {{ detail.report.resumeScore }}</span></p>
             <p><strong>总结</strong>：{{ detail.report.summary }}</p>
-            <p><strong>优点</strong>：{{ detail.report.strengths }}</p>
-            <p><strong>不足</strong>：{{ detail.report.weaknesses }}</p>
-            <p><strong>建议</strong>：{{ detail.report.suggestions }}</p>
+            <p><strong>优点</strong>：{{ fmtList(detail.report.strengths) }}</p>
+            <p><strong>不足</strong>：{{ fmtList(detail.report.weaknesses) }}</p>
+            <p><strong>建议</strong>：{{ fmtList(detail.report.suggestions) }}</p>
           </div>
           <el-alert v-else type="info" title="本场尚未生成报告（面试进行中或未点结束生成报告）。" show-icon class="mb-4" />
           <div v-for="(m, i) in detail.messages" :key="i" class="msg" :class="m.role">
@@ -42,6 +42,11 @@ import { safeMarkdown } from '@/utils/safeMarkdown'
 const loading = ref(true)
 const list = ref<any[]>([])
 const detail = ref<any>(null)
+function fmtList(v: any): string {
+  if (Array.isArray(v)) return v.join('；')
+  if (typeof v === 'string') { try { const a = JSON.parse(v); if (Array.isArray(a)) return a.join('；') } catch { /* plain */ } return v }
+  return v ?? '—'
+}
 const typeLabel = (t: string) => (t === 'HR' ? 'HR面' : t === 'PRESSURE' ? '压力面' : t === 'RELAY' ? '轮询制' : '技术面')
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 async function open(id: number) {

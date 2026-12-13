@@ -50,6 +50,13 @@ public class Resume {
     @TableField("markdown_content")
     private String markdownContent;
 
+    @TableField("user_id")
+    private Long userId;
+    @TableField("title")
+    private String title;
+    @TableField("is_current")
+    private Boolean isCurrent;
+
     @TableField("create_time")
     private LocalDateTime createTime;
 
