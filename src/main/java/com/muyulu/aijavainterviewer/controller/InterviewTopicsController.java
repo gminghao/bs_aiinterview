@@ -25,6 +25,15 @@ public class InterviewTopicsController {
     
     @Resource
     private UserService userService;
+    @Resource
+    private com.muyulu.aijavainterviewer.service.InterviewChatService interviewChatService;
+    private Set<String> allTopics(User u) {
+        Set<String> all = new java.util.HashSet<>(interViewAssistant.getAskedTopics(u.getResumeId()));
+        interviewChatService.lambdaQuery()
+            .eq(com.muyulu.aijavainterviewer.model.entity.InterviewChat::getUserId, u.getId())
+            .list().forEach(c -> all.addAll(interViewAssistant.getAskedTopics(String.valueOf(c.getChatId()))));
+        return all;
+    }
 
     /**
      * 获取当前用户的已提问技术点列表
@@ -35,8 +44,8 @@ public class InterviewTopicsController {
         User loginUser = userService.getLoginUser(request);
         String chatId = loginUser.getResumeId();
         
-        Set<String> topics = interViewAssistant.getAskedTopics(chatId);
-        long count = interViewAssistant.getAskedTopicsCount(chatId);
+        Set<String> topics = allTopics(loginUser);
+        long count = topics.size();
         
         Map<String, Object> result = new HashMap<>();
         result.put("chatId", chatId);
@@ -90,8 +99,8 @@ public class InterviewTopicsController {
         User loginUser = userService.getLoginUser(request);
         String chatId = loginUser.getResumeId();
         
-        Set<String> topics = interViewAssistant.getAskedTopics(chatId);
-        long count = interViewAssistant.getAskedTopicsCount(chatId);
+        Set<String> topics = allTopics(loginUser);
+        long count = topics.size();
         
         // 统计各类技术的数量
         Map<String, Integer> categoryCount = new HashMap<>();

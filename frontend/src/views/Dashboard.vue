@@ -2,9 +2,9 @@
   <div class="page">
     <div class="page-head">
       <h1>工作台</h1>
-      <p>一屏看清你在哪、接下来做什么。</p>
+      
     </div>
-    <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="step" class="mb-4" />
+    <StatusBar page="dashboard" />
     <div v-if="loading" class="card"><el-skeleton :rows="4" animated /></div>
     <div v-else class="grid-4">
       <div class="card stat-card" @click="$router.push('/resume')"><p class="stat-label">简历状态</p><p class="stat-num">{{ resumeChecked === null ? '—' : resumeChecked ? '已上传' : '未上传' }}</p><p class="muted">{{ resumeChecked ? '可以开始面试' : '先上传简历再面试' }}</p></div>
@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import StepProgress from '@/components/StepProgress.vue'
+import StatusBar from '@/components/StatusBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { resumeApi } from '@/api/resume'
 import { topicsApi } from '@/api/topics'
@@ -52,11 +52,6 @@ const loading = ref(true)
 const interviewStore = useInterviewStore()
 const poolTotal = computed(() => interviewStore.pool?.totalCount ?? null)
 
-const step = computed(() => {
-  if (!resumeChecked.value) return 0
-  if (!topicsCount.value) return 1
-  return (mistakeTotal.value ?? 0) > 0 ? 3 : 2
-})
 const nextAction = computed(() =>
   !resumeChecked.value ? '上传简历（PDF / Markdown）' : !topicsCount.value ? '生成题库并开始第一次模拟面试' : '继续面试或复习错题')
 const nextRoute = computed(() => (!resumeChecked.value ? '/resume' : '/interview'))

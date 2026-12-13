@@ -1,7 +1,8 @@
 <template>
   <div class="page">
-    <div class="page-head"><h1>模拟面试</h1><p>AI 面试官按你的简历与 RAG 知识库出题。轮询制为技术面→HR面→压力面接力，每轮 3 问，共用一份记录。</p></div>
-    <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="2" class="mb-4" />
+    <div class="page-head"><h1>模拟面试</h1><p>轮询制：技术 → HR → 压力，每轮 3 问</p></div>
+    <StatusBar page="interview" />
+    <ScoreChart />
     <el-alert v-if="resumeChecked && !hasResume" type="warning" title="尚未上传简历：开始面试需要先上传简历，未上传时已禁用开始按钮。" show-icon class="mb-4">
       <el-button size="small" type="primary" class="mt-2" @click="$router.push('/resume')">去上传简历</el-button>
     </el-alert>
@@ -10,7 +11,7 @@
       <!-- 左：对话 -->
       <div class="card">
         <div class="row-between"><h2>对话</h2><el-tag v-if="streaming" type="info">面试官输入中…</el-tag></div>
-        <div class="chat-box">
+        <div class="chat-box" ref="chatBox">
           <div v-if="!messages.length">
             <el-skeleton v-if="!resumeChecked" :rows="3" animated />
             <EmptyState v-else-if="hasResume" title="还没开始" desc="点“开始面试”，AI 面试官会先根据你的简历出第一道题。" action-label="开始面试" @action="onStart" />
@@ -104,9 +105,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, type UploadFile } from 'element-plus'
-import StepProgress from '@/components/StepProgress.vue'
+import StatusBar from '@/components/StatusBar.vue'
+import ScoreChart from '@/components/ScoreChart.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { postSse } from '@/composables/useSsePost'
 import { interviewApi } from '@/api/interview'
@@ -114,10 +116,17 @@ import { resumeApi } from '@/api/resume'
 import { mistakesApi } from '@/api/mistakes'
 import { useInterviewStore } from '@/stores/interview'
 import { safeMarkdown } from '@/utils/safeMarkdown'
+import { useRouter } from 'vue-router'
+const router = useRouter()
 
 interface Msg { role: 'ai' | 'user'; text: string }
 
 const messages = ref<Msg[]>([])
+const chatBox = ref<HTMLElement | null>(null)
+watch(() => messages.value.map(m => m.text).join(''), async () => {
+  await nextTick()
+  if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight
+})
 const input = ref('')
 const started = ref(false)
 const streaming = ref(false)
@@ -162,6 +171,7 @@ async function onPreloadPool() {
   poolLoading.value = true
   try {
     const p = await interviewApi.preloadPool()
+    if (!p || !p.totalCount) { ElMessage.warning('暂无可预加载的题库，先生成一份'); return }
     interviewStore.setPool(p)
     pool.value = p
     ElMessage.success(`题库已加载，共 ${p.totalCount} 题`)
@@ -210,7 +220,8 @@ async function onFinish() {
   finishing.value = true
   try {
     const d = await interviewApi.finish()
-    ElMessage.success(`报告已生成，面试评分 ${d.report?.overallScore ?? '-'} 分，已存入复盘-面试记录`)
+    ElMessage.success(`报告已生成，面试评分 ${d.report?.overallScore ?? '-'} 分`)
+    router.push('/history')
     started.value = false
     interviewStore.started = false
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : '生成报告失败') }
@@ -297,6 +308,20 @@ onBeforeUnmount(() => recognition?.stop())
 onMounted(async () => {
   try { hasResume.value = await resumeApi.check() } catch { hasResume.value = false }
   finally { resumeChecked.value = true }
+  // 恢复未结束的面试（切页回来继续）
+  try {
+    const list = await interviewApi.history()
+    const cur = (list || []).find((h: any) => h.status === 'INTERVIEWING' && (h.messageCount ?? 0) > 0)
+    if (cur) {
+      const d = await interviewApi.historyDetail(cur.chatId ?? cur.id)
+      const msgs = d?.messages || []
+      if (msgs.length) {
+        messages.value = msgs.map((m: any) => ({ role: m.role === 'user' ? 'user' : 'ai', text: m.content || m.text || '' }))
+        started.value = true; interviewStore.started = true
+        ElMessage.success('已恢复未结束的面试，可继续作答')
+      }
+    }
+  } catch { /* 无未结束场次 */ }
 })
 </script>
 

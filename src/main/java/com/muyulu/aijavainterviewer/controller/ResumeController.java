@@ -49,8 +49,72 @@ public class ResumeController {
 
     private Resume myResume(HttpServletRequest request) {
         User u = userService.getLoginUser(request);
+        Resume r = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId())
+                .eq(Resume::getIsCurrent, true).one();
+        if (r != null) return r;
         if (u.getResumeId() == null) return null;
         return resumeService.lambdaQuery().eq(Resume::getResumeId, u.getResumeId()).one();
+    }
+    private void activate(User u, Resume r) {
+        resumeService.lambdaUpdate().eq(Resume::getUserId, u.getId())
+                .set(Resume::getIsCurrent, false).update();
+        r.setIsCurrent(true); r.setUserId(u.getId());
+        resumeService.updateById(r);
+        u.setResumeId(r.getResumeId()); userService.updateById(u);
+    }
+    @GetMapping("/list")
+    @RequireLogin
+    public Result<java.util.List<Map<String,Object>>> list(HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
+        var rows = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId())
+                .orderByDesc(Resume::getIsCurrent).orderByDesc(Resume::getUpdateTime).list();
+        var out = new java.util.ArrayList<Map<String,Object>>();
+        for (Resume r : rows) {
+            Map<String,Object> m = new java.util.HashMap<>();
+            m.put("id", r.getId()); m.put("title", r.getTitle() != null ? r.getTitle() : r.getOriginalFilename());
+            m.put("isCurrent", Boolean.TRUE.equals(r.getIsCurrent()));
+            m.put("originalFilename", r.getOriginalFilename()); m.put("fileSize", r.getFileSize());
+            m.put("parseStatus", r.getParseStatus());
+            Object score = null;
+            try { score = JSONUtil.parseObj(r.getAnalysisJson()).getByPath("scores.overall"); } catch (Exception ignored) {}
+            m.put("score", score); out.add(m);
+        }
+        return Result.success(out);
+    }
+    @PostMapping("/{id}/activate")
+    @RequireLogin
+    public Result<Boolean> activateResume(@PathVariable Long id, HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
+        Resume r = resumeService.getById(id);
+        if (r == null || !u.getId().equals(r.getUserId())) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30004, "简历不存在");
+        activate(u, r); return Result.success(true);
+    }
+    @DeleteMapping("/{id}")
+    @RequireLogin
+    public Result<Boolean> deleteResume(@PathVariable Long id, HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
+        Resume r = resumeService.getById(id);
+        if (r == null || !u.getId().equals(r.getUserId())) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30004, "简历不存在");
+        var all = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId()).list();
+        if (all.size() <= 1) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30005, "至少保留一份简历");
+        boolean wasCurrent = Boolean.TRUE.equals(r.getIsCurrent());
+        resumeFileStorage.deleteQuietly(r.getStoredFileName());
+        resumeService.removeById(id);
+        if (wasCurrent) {
+            Resume next = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId())
+                    .orderByDesc(Resume::getUpdateTime).last("limit 1").one();
+            if (next != null) activate(u, next);
+        }
+        return Result.success(true);
+    }
+    @PatchMapping("/{id}")
+    @RequireLogin
+    public Result<Boolean> renameResume(@PathVariable Long id, @RequestBody Map<String,String> body, HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
+        Resume r = resumeService.getById(id);
+        if (r == null || !u.getId().equals(r.getUserId())) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30004, "简历不存在");
+        r.setTitle(body.getOrDefault("title", r.getTitle())); resumeService.updateById(r);
+        return Result.success(true);
     }
     static String toMarkdown(Resume r) {
         return "# 个人简历\n\n## 专业知识\n\n" + nullToEmpty(r.getProfessionalKnowledge())
@@ -99,7 +163,7 @@ public class ResumeController {
         String text = body.getOrDefault("text", "").trim();
         if (text.isEmpty()) return Result.success("");
         String out = interViewAssistant.chat("rewrite-" + System.nanoTime(),
-                "把下面这段简历内容改写得更专业、量化、动词开头，只输出改写结果，不要解释：\n" + text);
+                "把下面简历改写得更专业、动词开头。严格禁止编造原文没有的数字、指标、技能和经历，原文没有的量化数据不要 invent，只能优化表达。只输出改写结果，不要解释：\n" + text);
         return Result.success(out.trim());
     }
 
@@ -123,7 +187,7 @@ public class ResumeController {
         BeanUtils.copyProperties(resumeVo, resume);
         //获取当前用户
         User currentUser = userService.getLoginUser(request);
-        String resumeId = file.getOriginalFilename() + "_" + currentUser.getId();
+        String resumeId = file.getOriginalFilename() + "_" + currentUser.getId() + "_" + System.nanoTime();
         //更新用户简历id
         currentUser.setResumeId(resumeId);
         userService.updateById(currentUser);
@@ -153,22 +217,12 @@ public class ResumeController {
             log.warn("保存简历原文件失败: {}", e.getMessage());
             resume.setStoredFileName(null);
         }
-        Resume oldResume = resumeService.getByResumeId(resume.getResumeId());
-        if (oldResume != null && oldResume.getStoredFileName() != null
-                && !oldResume.getStoredFileName().equals(resume.getStoredFileName())) {
-            resumeFileStorage.deleteQuietly(oldResume.getStoredFileName());
-        }
-        if(oldResume != null){
-            resumeService.updateByResumeId(resume);
-        }
-        else{
-            //存入缓存
-            resumeService.cacheResume(resume);
-            //更新布隆过滤器
-            resumeBloomFilter.put(resume.getResumeId());
-            //存入数据库
-            resumeService.save(resume);
-        }
+        resume.setUserId(currentUser.getId());
+        resume.setTitle(file.getOriginalFilename());
+        resumeService.cacheResume(resume);
+        resumeBloomFilter.put(resume.getResumeId());
+        resumeService.save(resume);
+        activate(currentUser, resume);
         BeanUtils.copyProperties(resume, resumeVo);
         resumeVo.setHasFile(resume.getStoredFileName() != null);
         return Result.success("简历上传成功", resumeVo);
@@ -203,6 +257,25 @@ public class ResumeController {
         ResumeVo vo = new ResumeVo();
         BeanUtils.copyProperties(resume, vo);
         vo.setHasFile(resumeFileStorage.load(resume.getStoredFileName()) != null);
+        if (resume.getAnalysisJson() == null || resume.getAnalysisJson().isBlank()
+                || !resume.getAnalysisJson().contains("\"scores\"")) {
+            // 老简历无动态分析：按已存三字段补算规则评分并存库，避免评价面板空白
+            try {
+                String text = nullToEmpty(resume.getProfessionalKnowledge()) + "\n"
+                        + nullToEmpty(resume.getProjectExperience()) + "\n"
+                        + nullToEmpty(resume.getInternshipExperience());
+                ResumeRuleChecker.Result rule = resumeRuleChecker.check(text,
+                        resume.getProfessionalKnowledge(), resume.getProjectExperience(),
+                        resume.getInternshipExperience());
+                Map<String, Object> ai = null;
+                if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
+                    ai = JSONUtil.parseObj(resume.getAnalysisJson());
+                }
+                Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, ai);
+                resume.setAnalysisJson(JSONUtil.toJsonStr(analysis));
+                resumeService.updateById(resume);
+            } catch (Exception e) { log.warn("补算简历分析失败: {}", e.getMessage()); }
+        }
         if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
             try {
                 vo.setAnalysis(JSONUtil.parseObj(resume.getAnalysisJson()));

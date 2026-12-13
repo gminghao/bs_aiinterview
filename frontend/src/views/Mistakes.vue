@@ -1,8 +1,8 @@
 <template>
   <div class="page">
     <div class="sub-nav"><button type="button" class="" @click="$router.push('/topics')">技术点</button><button type="button" class="" @click="$router.push('/topics/stats')">统计</button><button type="button" class="active" @click="$router.push('/mistakes')">错题本</button><button type="button" @click="$router.push('/history')">面试记录</button></div>
-    <div class="page-head"><h1>错题本</h1><p>面试中答错或答得不好的题目，复习时补上你的答案。</p></div>
-    <StepProgress :steps="['简历导入', '面试准备', '模拟面试', '复盘与错题']" :current="3" class="mb-4" />
+    <div class="page-head"><h1>错题本</h1><p>答错的题，补上答案</p></div>
+    <StatusBar page="review" />
     <div class="card">
       <h2>手动添加错题</h2>
       <div style="display: flex; gap: 8px" class="mt-3">
@@ -32,7 +32,7 @@
       <EmptyState v-else title="错题本还是空的" desc="面试时点题目旁的“加入错题本”，或在这里复习已记录的错题。" action-label="去面试" @action="$router.push('/interview')" />
     </div>
 
-    <el-dialog v-model="dialogVisible" title="补上你的答案" width="560px">
+    <el-dialog v-model="dialogVisible" title="补上你的答案" width="min(560px, 92vw)" append-to-body>
       <p class="muted">{{ current?.questionContent }}</p>
       <el-input v-model="answerInput" type="textarea" :rows="5" placeholder="写下你的答案…" class="mt-3" />
       <template #footer>
@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import StepProgress from '@/components/StepProgress.vue'
+import StatusBar from '@/components/StatusBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { mistakesApi } from '@/api/mistakes'
 import type { MistakeBook, PageData } from '@/types/backend'

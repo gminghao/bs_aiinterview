@@ -5,11 +5,11 @@
       <p class="muted">登录后开始：上传简历 → 生成题库 → 模拟面试 → 错题复盘</p>
       <el-form :model="form" label-position="top" @submit.prevent="onSubmit">
         <el-form-item label="账号"><el-input v-model="form.userAccount" placeholder="登录账号" /></el-form-item>
-        <el-form-item label="密码"><el-input v-model="form.password" type="password" placeholder="密码" show-password @keyup.enter="onSubmit" /></el-form-item>
+        <el-form-item label="密码"><el-input v-model="form.password" type="password" placeholder="密码" show-password autocomplete="current-password" @keyup.enter="onSubmit" /></el-form-item>
         <el-button type="primary" :loading="loading" native-type="submit" style="width: 100%">登录</el-button>
       </el-form>
       <p class="muted mt-4">还没有账号？<router-link to="/register">去注册</router-link></p>
-      <p class="muted privacy">数据保存在服务端数据库；密钥由环境变量管理，不写入前端代码。</p>
+      <p class="muted privacy">你的简历和面试记录只属于你，随时可查看和删除。</p>
     </div>
   </div>
 </template>
@@ -27,6 +27,7 @@ const auth = useAuthStore()
 const router = useRouter()
 
 async function onSubmit() {
+  if (loading.value) return
   if (!form.userAccount || !form.password) return ElMessage.warning('请填写账号和密码')
   loading.value = true
   try {
