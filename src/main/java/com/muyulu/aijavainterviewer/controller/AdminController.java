@@ -13,6 +13,7 @@ import com.muyulu.aijavainterviewer.service.RagService;
 import com.muyulu.aijavainterviewer.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,10 +41,13 @@ public class AdminController {
     @Resource private PromptConfigService promptConfigService;
     @Resource private RagService ragService;
     @Resource private InterViewAssistant interViewAssistant;
-    @Resource private StringRedisTemplate redisTemplate;
+    @Autowired private StringRedisTemplate redisTemplate;
 
     @Value("${spring.ai.dashscope.api-key:}")
     private String dashScopeApiKey;
+
+    @Value("${resume.storage-dir:./data/resumes}")
+    private String resumeStorageDir;
 
     private User requireAdmin(HttpServletRequest request) {
         User u = userService.getLoginUser(request);
@@ -73,23 +77,29 @@ public class AdminController {
     public Result<?> health(HttpServletRequest request) {
         requireAdmin(request);
         List<Map<String, Object>> items = new ArrayList<>();
-        items.add(probe("数据库", () -> jdbcTemplate.queryForObject("select 1", Integer.class), 500));
-        items.add(probe("Redis", () -> {
+        items.add(probe("数据库 PostgreSQL", () -> jdbcTemplate.queryForObject("select 1", Integer.class), 500));
+        items.add(probe("Redis 缓存", () -> {
             var conn = redisTemplate.getConnectionFactory().getConnection();
             try { return conn.ping(); } finally { conn.close(); }
         }, 500));
-        items.add(probe("向量库", () -> {
+        items.add(probe("向量库 pgvector", () -> {
             Long n = chunkCount();
             if (n == null || n == 0) throw new IllegalStateException("向量库为空");
             return n + " 段";
         }, 1000));
         Map<String, Object> ai = new LinkedHashMap<>();
-        ai.put("name", "AI 接口");
+        ai.put("name", "AI 接口（通义千问）");
         boolean configured = dashScopeApiKey != null && !dashScopeApiKey.isBlank() && !"change-me".equals(dashScopeApiKey);
         ai.put("state", configured ? "正常" : "故障");
         ai.put("detail", configured ? "密钥已配置（未真调）" : "密钥未配置");
         ai.put("durationMs", null);
         items.add(ai);
+        items.add(probe("文件存储", () -> {
+            java.nio.file.Path dir = java.nio.file.Paths.get(resumeStorageDir).toAbsolutePath().normalize();
+            java.nio.file.Files.createDirectories(dir);
+            if (!java.nio.file.Files.isWritable(dir)) throw new IllegalStateException("简历存储目录不可写");
+            return "简历原件与导出文件";
+        }, 500));
         return Result.success(items);
     }
 
@@ -158,6 +168,17 @@ public class AdminController {
                     "select to_char(created_time,'MM-DD') as day, count(*) as calls, coalesce(sum(total_tokens),0) as tokens "
                             + "from ai_call_log where created_time >= current_date - interval '6 days' "
                             + "group by day order by day"));
+            Map<String, Object> yesterday = jdbcTemplate.queryForMap(
+                    "select count(*) as calls, coalesce(sum(total_tokens),0) as tokens, coalesce(avg(duration_ms),0) as avg_ms "
+                            + "from ai_call_log where created_time >= current_date - interval '1 day' and created_time < current_date");
+            m.put("yesterdayCalls", yesterday.get("calls"));
+            m.put("yesterdayTokens", yesterday.get("tokens"));
+            m.put("yesterdayAvgMs", Math.round(((Number) yesterday.get("avg_ms")).doubleValue()));
+            m.put("todayFailed", calls - ok);
+            m.put("heavyUsers", jdbcTemplate.queryForList(
+                    "select u.username, count(*) as calls, coalesce(sum(a.total_tokens),0) as tokens "
+                            + "from ai_call_log a left join users u on u.id=a.user_id "
+                            + "where a.created_time >= current_date group by u.username having count(*) > 200 order by calls desc"));
             m.put("since", jdbcTemplate.queryForObject("select min(created_time) from ai_call_log", Object.class));
             m.put("totalCalls", jdbcTemplate.queryForObject("select count(*) from ai_call_log", Long.class));
         } catch (Exception e) {
@@ -184,8 +205,51 @@ public class AdminController {
                         + "coalesce(u.status,'ENABLED') as status, (u.resume_id is not null) as \"hasResume\", "
                         + "(select count(*) from interview_chat c where c.user_id=u.id) as \"interviewCount\", "
                         + "(select count(*) from interview_message m join interview_chat c2 on c2.chat_id=m.chat_id where c2.user_id=u.id) as \"messageCount\", "
-                        + "(select count(*) from ai_call_log a where a.user_id=u.id and a.created_time >= current_date) as \"todayAiCalls\" "
+                        + "(select count(*) from ai_call_log a where a.user_id=u.id and a.created_time >= current_date) as \"todayAiCalls\", "
+                        + "(select coalesce(sum(a2.total_tokens),0) from ai_call_log a2 where a2.user_id=u.id and a2.created_time >= current_date) as \"todayTokens\" "
                         + "from users u order by u.id"));
+    }
+
+    /** 管理员创建用户：账号/昵称唯一，密码 BCrypt 存储，角色仅 USER/ADMIN。 */
+    @PostMapping("/users") @RequireLogin
+    public Result<?> createUser(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        requireAdmin(request);
+        Map<String, String> in = validateNewUser(body);
+        Long accountCount = jdbcTemplate.queryForObject(
+                "select count(*) from users where useraccount=?", Long.class, in.get("userAccount"));
+        if (accountCount != null && accountCount > 0) throw new ResumeException(40002, "账号已存在，请换一个");
+        Long nameCount = jdbcTemplate.queryForObject(
+                "select count(*) from users where username=?", Long.class, in.get("username"));
+        if (nameCount != null && nameCount > 0) throw new ResumeException(40002, "昵称已存在，请换一个");
+        User user = new User();
+        user.setUsername(in.get("username"));
+        user.setUserAccount(in.get("userAccount"));
+        user.setPassword(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(in.get("password")));
+        user.setRole(in.get("role"));
+        user.setStatus("ENABLED");
+        userService.save(user);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", user.getId());
+        m.put("username", user.getUsername());
+        m.put("userAccount", user.getUserAccount());
+        m.put("role", user.getRole());
+        return Result.success(m);
+    }
+
+    static Map<String, String> validateNewUser(Map<String, String> body) {
+        if (body == null) throw new ResumeException(40001, "请填写昵称、账号和初始密码");
+        String username = body.getOrDefault("username", "").trim();
+        String userAccount = body.getOrDefault("userAccount", "").trim();
+        String password = body.getOrDefault("password", "");
+        if (username.isEmpty()) throw new ResumeException(40001, "请填写昵称");
+        if (userAccount.isEmpty()) throw new ResumeException(40001, "请填写账号");
+        if (password.length() < 6) throw new ResumeException(40001, "初始密码至少 6 位");
+        Map<String, String> in = new LinkedHashMap<>();
+        in.put("username", username);
+        in.put("userAccount", userAccount);
+        in.put("password", password);
+        in.put("role", "ADMIN".equals(body.get("role")) ? "ADMIN" : "USER");
+        return in;
     }
 
     @PatchMapping("/users/{id}/role") @RequireLogin
@@ -292,7 +356,8 @@ public class AdminController {
     @PostMapping("/prompts/{key}/rollback") @RequireLogin
     public Result<?> rollbackPrompt(@PathVariable String key, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        long versionId = ((Number) body.get("versionId")).longValue();
+        Object vid = body.get("versionId");
+        long versionId = vid instanceof Number ? ((Number) vid).longValue() : Long.parseLong(String.valueOf(vid));
         int version = promptConfigService.rollback(key, versionId, me.getUsername());
         return Result.success("已回滚并保存为 v" + version, promptConfigService.detail(key));
     }
