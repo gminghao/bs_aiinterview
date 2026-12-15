@@ -45,6 +45,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         user.setUsername(request.username());
         user.setUserAccount(request.userAccount());
         user.setPassword(passwordEncoder.encode(request.password()));
+        user.setRole("USER");
+        user.setStatus("ENABLED");
         userMapper.insert(user);
         return user;
     }
@@ -59,6 +61,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         if (!passwordEncoder.matches(userDto.password(), user.getPassword())) {
             throw UserException.passwordError();
+        }
+        if ("DISABLED".equals(user.getStatus())) {
+            throw new UserException(40303, "账号已被管理员禁用，请联系管理员");
         }
         
         // 生成 JWT Token

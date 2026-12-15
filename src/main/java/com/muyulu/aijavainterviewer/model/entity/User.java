@@ -27,6 +27,9 @@ public class User {
     @TableField("role")
     private String role;
 
+    @TableField("status")
+    private String status;
+
     @TableField("resume_id")
     private String resumeId;
 }

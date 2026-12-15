@@ -107,7 +107,12 @@ public class ResumeServiceImpl extends ServiceImpl<ResumeMapper, Resume> impleme
 
     @Override
     public ResumeVo getAnalyzedResume(String resumeContent) throws GraphRunnerException {
-        String resultJson = resumeAgent.analyzeResume(resumeContent);
+        return getAnalyzedResume(resumeContent, null);
+    }
+
+    @Override
+    public ResumeVo getAnalyzedResume(String resumeContent, Long userId) throws GraphRunnerException {
+        String resultJson = resumeAgent.analyzeResume(resumeContent, userId);
         ResumeVo resumeVo = null;
         resumeVo = JSONUtil.toBean(resultJson, ResumeVo.class);
         return resumeVo;
