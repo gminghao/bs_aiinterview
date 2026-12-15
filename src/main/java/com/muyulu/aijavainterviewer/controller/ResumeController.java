@@ -159,11 +159,11 @@ public class ResumeController {
     @RateLimit(name = "resume_rewrite", capacity = 10, rate = 2,
             limitType = RateLimit.LimitType.USER, message = "改写过于频繁，请稍后再试")
     public Result<String> rewrite(@RequestBody java.util.Map<String, String> body, HttpServletRequest request) {
-        userService.getLoginUser(request);
+        User me = userService.getLoginUser(request);
         String text = body.getOrDefault("text", "").trim();
         if (text.isEmpty()) return Result.success("");
         String out = interViewAssistant.chat("rewrite-" + System.nanoTime(),
-                "把下面简历改写得更专业、动词开头。严格禁止编造原文没有的数字、指标、技能和经历，原文没有的量化数据不要 invent，只能优化表达。只输出改写结果，不要解释：\n" + text);
+                "把下面简历改写得更专业、动词开头。严格禁止编造原文没有的数字、指标、技能和经历，原文没有的量化数据不要 invent，只能优化表达。只输出改写结果，不要解释：\n" + text, "resume_rewrite", me.getId());
         return Result.success(out.trim());
     }
 
@@ -182,7 +182,7 @@ public class ResumeController {
         String content = resumeService.file2Content(file);
         //分析简历
         ResumeAnalyzeRequest resumeAnalyzeRequest = new ResumeAnalyzeRequest(content);
-        ResumeVo resumeVo = resumeService.getAnalyzedResume(resumeAnalyzeRequest.resumeContent());
+        ResumeVo resumeVo = resumeService.getAnalyzedResume(resumeAnalyzeRequest.resumeContent(), userService.getLoginUser(request).getId());
         Resume resume = new Resume();
         BeanUtils.copyProperties(resumeVo, resume);
         //获取当前用户

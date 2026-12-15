@@ -18,6 +18,7 @@ import com.muyulu.aijavainterviewer.model.vo.QuestionVO;
 import com.muyulu.aijavainterviewer.model.enums.InterviewChatEnum;
 import com.muyulu.aijavainterviewer.service.InterviewChatService;
 import com.muyulu.aijavainterviewer.service.InterviewGraphService;
+import com.muyulu.aijavainterviewer.service.PromptConfigService;
 import com.muyulu.aijavainterviewer.service.ResumeService;
 import com.muyulu.aijavainterviewer.service.UserService;
 import jakarta.annotation.Resource;
@@ -53,13 +54,31 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     private InterviewReportMapper interviewReportMapper;
     @Resource
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Resource
+    private PromptConfigService promptConfigService;
 
     private String extraPrompt() {
         try {
-            String c = jdbcTemplate.queryForObject(
-                    "select content from prompt_config where config_key='interviewer_extra'", String.class);
+            String c = promptConfigService.get(PromptConfigService.KEY_EXTRA);
             return c == null || c.isBlank() ? "" : " 管理员附加要求：" + c;
         } catch (Exception e) { return ""; }
+    }
+
+    /** 面试官设定：优先读管理端配置（技术/HR/压力），无配置时用代码默认。 */
+    private String configuredPersona(String t) {
+        String type = normalizeType(t);
+        if ("RELAY".equals(type)) return persona("RELAY");
+        String key = switch (type) {
+            case "HR" -> PromptConfigService.KEY_HR;
+            case "PRESSURE" -> PromptConfigService.KEY_PRESSURE;
+            default -> PromptConfigService.KEY_TECH;
+        };
+        try {
+            String c = promptConfigService.get(key);
+            if (c != null && !c.isBlank()) return c;
+        } catch (Exception ignored) {
+        }
+        return persona(type);
     }
 
     public static String normalizeType(String t) {
@@ -142,9 +161,9 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         }
         
         log.info("步骤2: 使用RAG增强的AI面试官进行对话");
-        String userInput = persona(type) + extraPrompt() + ("RELAY".equals(type) ? " 现在第1轮：" + persona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
+        String userInput = configuredPersona(type) + extraPrompt() + ("RELAY".equals(type) ? " 现在第1轮：" + configuredPersona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
-            String.valueOf(chatId), userInput, resumeContent));
+            String.valueOf(chatId), userInput, resumeContent, loginUser.getId()));
     }
 
     @Override
@@ -172,14 +191,14 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
                     .eq(InterviewMessage::getChatId, chatId).eq(InterviewMessage::getRole, "user"));
             String round = relayRound((int) answered);
             boolean switched = answered == 3 || answered == 6;
-            typedInput = persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + persona(round)
+            typedInput = persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + configuredPersona(round)
                     + (switched ? " 本轮刚切换面试官，请先用一句话自我介绍，紧接着在同一条消息里提出你的第一个问题（HR面先请候选人自我介绍），不要只说交接语就停下等回复，不要重复已问问题。" : "")
                     + " " + userInput;
         } else {
-            typedInput = (chat == null ? "" : persona(chat.getInterviewType()) + " ") + userInput;
+            typedInput = (chat == null ? "" : configuredPersona(chat.getInterviewType()) + " ") + userInput;
         }
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
-            chatId == null ? loginUser.getResumeId() : String.valueOf(chatId), typedInput, resumeContent));
+            chatId == null ? loginUser.getResumeId() : String.valueOf(chatId), typedInput, resumeContent, loginUser.getId()));
     }
     
     @Override
@@ -201,6 +220,11 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         }
         List<InterviewMessage> msgs = interviewMessageMapper.selectList(
                 new LambdaQueryWrapper<InterviewMessage>().eq(InterviewMessage::getChatId, chat.getChatId()).orderByAsc(InterviewMessage::getId));
+        long answerCount = msgs.stream().filter(m -> "user".equals(m.getRole())).count();
+        PromptConfigService.ScoringRule scoring = promptConfigService.scoringRule();
+        if (answerCount == 0 && scoring.noAnswerNoReport()) {
+            throw new ResumeException(30006, "还没有作答，不能生成报告，请先回答至少一道题");
+        }
         StringBuilder transcript = new StringBuilder();
         for (InterviewMessage m : msgs) transcript.append("ai".equals(m.getRole()) ? "面试官：" : "候选人：").append(m.getContent()).append("\n");
         Integer resumeScore = null;
@@ -213,16 +237,17 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         report.setResumeScore(resumeScore); report.setCreatedTime(LocalDateTime.now());
         try {
             String out = interViewAssistant.chat("report-" + chat.getChatId(),
-                "根据以下" + typeLabel(chat.getInterviewType()) + "对话生成面试报告，只输出JSON：{\"overallScore\":0-100整数,\"summary\":\"总结\",\"strengths\":\"优点\",\"weaknesses\":\"不足\",\"suggestions\":\"改进建议\"}。对话：\n" + transcript);
+                "根据以下" + typeLabel(chat.getInterviewType()) + "对话生成面试报告，只输出JSON：{\"overallScore\":0-100整数,\"summary\":\"总结\",\"strengths\":\"优点\",\"weaknesses\":\"不足\",\"suggestions\":\"改进建议\"}。对话：\n" + transcript,
+                "interview_report", loginUser.getId());
             int a = out.indexOf('{'), b = out.lastIndexOf('}');
             cn.hutool.json.JSONObject j = JSONUtil.parseObj(out.substring(a, b + 1));
-            report.setOverallScore(Math.max(0, Math.min(100, j.getInt("overallScore", 60))));
+            report.setOverallScore(scoring.apply(j.getInt("overallScore", 60), answerCount));
             report.setSummary(j.getStr("summary")); report.setStrengths(j.getStr("strengths"));
             report.setWeaknesses(j.getStr("weaknesses")); report.setSuggestions(j.getStr("suggestions"));
         } catch (Exception e) {
             log.warn("报告生成失败，规则兜底", e);
-            long answers = msgs.stream().filter(m -> "user".equals(m.getRole())).count();
-            report.setOverallScore((int) Math.min(85, 50 + answers * 5));
+            long answers = answerCount;
+            report.setOverallScore(scoring.apply((int) Math.min(85, 50 + answers * 5), answers));
             report.setSummary("共完成 " + answers + " 轮回答（AI报告生成失败，此为规则兜底评分）。");
             report.setStrengths("完成本场面试对话"); report.setWeaknesses("待复盘"); report.setSuggestions("结合对话逐题复盘");
         }

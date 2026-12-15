@@ -1,5 +1,6 @@
 package com.muyulu.aijavainterviewer.service;
 
+import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -26,6 +27,9 @@ public class RagService {
 
     private final VectorStore vectorStore;
     private final ChatClient keywordExtractionClient;
+
+    @Resource
+    private AiCallLogService aiCallLogService;
 
     @Value("${rag.keyword-extraction.use-ai:true}")
     private boolean useAiExtraction;
@@ -241,12 +245,14 @@ public class RagService {
         
         long startTime = System.currentTimeMillis();
         
-        String keywords = keywordExtractionClient.prompt()
+        org.springframework.ai.chat.model.ChatResponse resp = keywordExtractionClient.prompt()
                 .user(limitedContent)
                 .call()
-                .content();
-        
+                .chatResponse();
+        String keywords = resp.getResult().getOutput().getText();
+
         long duration = System.currentTimeMillis() - startTime;
+        if (aiCallLogService != null) aiCallLogService.recordResponse("rag_keyword", null, duration, resp);
         log.debug("AI 关键词提取耗时: {} ms, 输入长度: {} 字符", duration, limitedContent.length());
         
         return keywords;
@@ -330,6 +336,23 @@ public class RagService {
         }
         
         return keywords.toString();
+    }
+
+    /** 管理端测试检索：返回命中片段、来源与相似度（真实向量检索）。 */
+    public java.util.List<java.util.Map<String, Object>> searchTest(String query, int topK) {
+        List<Document> results = vectorStore.similaritySearch(
+                SearchRequest.builder().query(query).topK(topK).similarityThreshold(0.0).build());
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Document doc : results) {
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            Object source = doc.getMetadata().get("source");
+            m.put("source", source == null ? null : String.valueOf(source));
+            m.put("score", doc.getScore());
+            String content = doc.getFormattedContent();
+            m.put("content", content.length() > 300 ? content.substring(0, 300) + "…" : content);
+            out.add(m);
+        }
+        return out;
     }
 
     /**
