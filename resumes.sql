@@ -6,6 +6,12 @@ create table if not exists resumes
     professional_knowledge text,
     project_experience     text,
     internship_experience  text,
+    original_filename      varchar(255),
+    file_type              varchar(32),
+    file_size              bigint,
+    parse_status           varchar(20) default 'SUCCESS',
+    parse_error            text,
+    stored_file_name       varchar(255),
     create_time            timestamp default CURRENT_TIMESTAMP,
     update_time            timestamp default CURRENT_TIMESTAMP
 );

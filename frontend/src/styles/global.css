@@ -1,0 +1,93 @@
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; }
+body {
+  margin: 0;
+  background: var(--lj-bg);
+  color: var(--lj-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+a { color: var(--lj-accent); text-decoration: none; }
+
+.page { max-width: var(--lj-content-max); margin: 0 auto; padding: 32px 24px 56px; }
+.page-head { margin-bottom: var(--lj-space-5); }
+.page-head h1 { margin: 0 0 var(--lj-space-1); font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+.page-head p { margin: 0; color: var(--lj-text-secondary); }
+
+.card {
+  background: var(--lj-surface);
+  border: 1px solid var(--lj-border);
+  border-radius: var(--lj-radius-lg);
+  box-shadow: var(--lj-shadow);
+  padding: var(--lj-space-5) var(--lj-space-6);
+}
+.card + .card { margin-top: var(--lj-space-4); }
+.card h2 { margin: 0 0 var(--lj-space-2); font-size: 16px; font-weight: 650; }
+.card .muted { color: var(--lj-text-secondary); font-size: 13px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--lj-space-4); }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--lj-space-4); }
+.grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--lj-space-4); }
+@media (max-width: 900px) { .grid-3, .grid-4 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) {
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  .page { padding: 16px 14px 28px; }
+  .page-head h1 { font-size: 20px; }
+  .card { padding: 16px 14px; border-radius: var(--lj-radius); }
+  .stat-num { font-size: 24px; }
+}
+
+.stat-num { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.stat-label { color: var(--lj-text-secondary); font-size: 13px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.pre-wrap { white-space: pre-wrap; word-break: break-word; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--lj-space-3); }
+.mt-2 { margin-top: var(--lj-space-2); } .mt-3 { margin-top: var(--lj-space-3); }
+.mt-4 { margin-top: var(--lj-space-4); } .mb-4 { margin-bottom: var(--lj-space-4); }
+
+/* Element Plus 主题覆盖：只覆盖主色与圆角，其余用默认 */
+:root {
+  --el-color-primary: var(--lj-accent);
+  --el-color-primary-light-3: #4a4a4a;
+  --el-color-primary-light-5: #7a766e;
+  --el-color-primary-light-7: #b8b2a6;
+  --el-color-primary-light-8: #ddd8cc;
+  --el-color-success: var(--wp-green);
+  --el-color-warning: var(--wp-orange);
+  --el-color-danger: var(--wp-red);
+  --el-border-color: var(--lj-border);
+  --el-border-color-light: var(--lj-border);
+  --el-border-color-lighter: #f0eee9;
+  --el-fill-color-light: var(--lj-surface-muted);
+  --el-text-color-primary: var(--lj-text);
+  --el-text-color-regular: #3d3a35;
+  --el-text-color-secondary: var(--lj-text-secondary);
+  --el-color-primary-light-9: var(--lj-accent-soft);
+  --el-border-radius-base: var(--lj-radius);
+}
+.el-button--primary { --el-button-hover-bg-color: var(--lj-accent-hover); --el-button-active-bg-color: #000; box-shadow: 0 6px 16px rgb(20 20 20 / 0.16); }
+.el-button { --el-button-border-radius: 10px; font-weight: 600; }
+.el-input__wrapper, .el-textarea__inner { border-radius: 10px; }
+.el-tag { border-radius: 999px; }
+.el-alert { border-radius: var(--lj-radius); }
+.el-card { --el-card-border-color: var(--lj-border); --el-card-border-radius: var(--lj-radius-lg); }
+
+/* 品牌图标（登阶） */
+.auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.auth-brand h1 { margin: 0; }
+.md-list { margin: 4px 0 4px 18px; padding: 0; }
+.md-h { display: inline-block; margin-top: 6px; font-size: 16px; }
+
+/* 精简提示：半透明弱化，不抢视觉 */
+.page-head p{opacity:.55;font-size:13px;margin-top:2px}
+.muted{opacity:.75}
+.resume-cards{grid-auto-rows:1fr}
+.resume-card{display:flex;flex-direction:column}
+.resume-card .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.resume-card .card-actions{margin-top:auto;padding-top:10px}
+
+.auth-card a{color:#A65300;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+
+.sub-nav{display:inline-flex;gap:4px;background:var(--lj-surface-muted);padding:4px;border-radius:12px;margin-bottom:18px;flex-wrap:wrap}
+.sub-nav button{border:none;background:none;cursor:pointer;font:inherit;padding:7px 18px;border-radius:9px;font-size:14px;color:var(--lj-text-secondary)}
+.sub-nav button.active{background:var(--lj-surface);color:var(--lj-text);font-weight:600;box-shadow:0 1px 4px rgb(26 26 26/.07)}

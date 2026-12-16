@@ -38,8 +38,8 @@ public class MistakeBookController {
      */
     @DeleteMapping("/delete")
     @RequireLogin
-    public Result<Void> deleteLatestQuestion(@Valid @RequestBody MistakeBookDto dto) {
-        mistakeBookService.deleteQuestion(dto.getUserId(), dto.getMistakeBookId());
+    public Result<Void> deleteLatestQuestion(@RequestAttribute("userId") Long userId, @Valid @RequestBody MistakeBookDto dto) {
+        mistakeBookService.deleteQuestion(userId, dto.getMistakeBookId());
         return Result.success("删除成功", null);
     }
 
@@ -61,8 +61,8 @@ public class MistakeBookController {
      */
     @PostMapping("/add-answer")
     @RequireLogin
-    public Result<Void> addUserAnswer(@Valid @RequestBody MistakeBookDto dto, String userAnswer) {
-        mistakeBookService.addUserAnswer(dto.getUserId(), userAnswer, dto.getMistakeBookId());
+    public Result<Void> addUserAnswer(@RequestAttribute("userId") Long userId, @Valid @RequestBody MistakeBookDto dto, String userAnswer) {
+        mistakeBookService.addUserAnswer(userId, userAnswer, dto.getMistakeBookId());
         return Result.success("添加答案成功", null);
     }
 }

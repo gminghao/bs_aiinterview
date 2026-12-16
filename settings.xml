@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 毕设 bs_aiinterview · Maven 阿里云镜像 settings.xml（备用）
+     用途：VPS 上 docker compose 构建时若 Maven 中央仓库拉依赖超时/失败，
+     把本文件放进 bs_aiinterview 仓库根目录，并在 Dockerfile 的两次 mvnw 调用后加 -s settings.xml。
+     只镜像 central：pom.xml 里没有声明其他仓库，所有依赖都走中央仓库，mirrorOf 写 central 就够了。
+     来源：https://maven.aliyun.com/repository/public（阿里云公共仓库，2026-12-11 核对可用） -->
+<settings>
+  <mirrors>
+    <mirror>
+      <id>aliyunmaven</id>
+      <name>阿里云公共仓库</name>
+      <url>https://maven.aliyun.com/repository/public</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>

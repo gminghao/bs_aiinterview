@@ -23,6 +23,8 @@ public interface ResumeService extends IService<Resume> {
      */
     ResumeVo getAnalyzedResume(String resumeContent) throws GraphRunnerException;
 
+    ResumeVo getAnalyzedResume(String resumeContent, Long userId) throws GraphRunnerException;
+
     /**
      * 根据resumeId获取简历
      * @param resumeId

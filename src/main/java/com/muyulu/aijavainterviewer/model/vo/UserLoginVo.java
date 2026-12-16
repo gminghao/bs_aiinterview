@@ -31,4 +31,5 @@ public class UserLoginVo {
      * JWT Token
      */
     private String token;
+    private String role;
 }

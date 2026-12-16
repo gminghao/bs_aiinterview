@@ -1,0 +1,1 @@
+import{y as u,j as n}from"./index-V7e97Eq1.js";const c=u("interview",()=>{const e=n(null),t=n(0),o=n(!1);function r(s){e.value=s,t.value=0}function l(){e.value=null,t.value=0,o.value=!1}return{pool:e,currentIndex:t,started:o,setPool:r,reset:l}});export{c as u};

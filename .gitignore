@@ -1,5 +1,8 @@
 ### CUSTOM ###
 
+.env
+.env.*
+!.env.example
 application-local.yml
 src/main/resources/document/
 

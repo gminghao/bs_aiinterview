@@ -6,6 +6,7 @@ import com.muyulu.aijavainterviewer.model.entity.Question;
 import com.muyulu.aijavainterviewer.model.entity.QuestionPool;
 import com.muyulu.aijavainterviewer.tool.FileToStringConverterTool;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -28,6 +29,9 @@ public class InterviewGraphService {
     private final FileToStringConverterTool fileConverter;
     private final RagService ragService;
     private final ChatClient chatClient;
+
+    @Resource
+    private AiCallLogService aiCallLogService;
     
     public InterviewGraphService(FileToStringConverterTool fileConverter, 
                                 RagService ragService,
@@ -84,8 +88,12 @@ public class InterviewGraphService {
     private InterviewGraphState parseResume(InterviewGraphState state) {
         log.info("Node 1: 解析简历文件");
         
+        if (state.getResumeContent() != null && !state.getResumeContent().isBlank()) {
+            log.info("✓ 复用已解析简历内容, 长度: {} 字符", state.getResumeContent().length());
+            return state;
+        }
         String resumeText = fileConverter.convertMultipartFileToString(
-                state.getResumeFile(), 
+                state.getResumeFile(),
                 "TEXT"
         );
         
@@ -206,18 +214,20 @@ public class InterviewGraphService {
                 count
         );
         
+        long start = System.currentTimeMillis();
         try {
-            // 调用 AI 生成问题
-            String response = chatClient.prompt()
+            org.springframework.ai.chat.model.ChatResponse resp = chatClient.prompt()
                     .user(prompt)
                     .call()
-                    .content();
-            
-            // 解析 AI 返回的问题列表
+                    .chatResponse();
+            String response = resp.getResult().getOutput().getText();
+            if (aiCallLogService != null) aiCallLogService.recordResponse(
+                    "question_pool", state.getUserId(), System.currentTimeMillis() - start, resp);
             return parseQuestions(response, level);
-            
         } catch (Exception e) {
             log.error("生成 {} 难度问题失败", level, e);
+            if (aiCallLogService != null) aiCallLogService.record(
+                    "question_pool", state.getUserId(), System.currentTimeMillis() - start, false, e.getMessage());
             return Collections.emptyList();
         }
     }

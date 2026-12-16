@@ -25,6 +25,13 @@ public class GlobalExceptionHandler {
     /**
      * 处理业务异常（包括限流异常）
      */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<?> handleMaxUploadSizeExceededException(org.springframework.web.multipart.MaxUploadSizeExceededException e) {
+        log.warn("上传文件过大: {}", e.getMessage());
+        return Result.badRequest("文件过大，请上传 10MB 以内的简历文件");
+    }
+
     @ExceptionHandler(BusinessException.class)
     public Result<?> handleBusinessException(BusinessException e) {
         // 限流异常特殊处理
