@@ -56,6 +56,8 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @Resource
     private PromptConfigService promptConfigService;
+    @Resource
+    private com.muyulu.aijavainterviewer.service.TokenLimitService tokenLimitService;
 
     private String extraPrompt() {
         try {
@@ -115,13 +117,43 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
                 .eq(InterviewChat::getStatus, InterviewChatEnum.INTERVIEWING.name())
                 .orderByDesc(InterviewChat::getChatId).last("limit 1").one();
     }
+    static final String INTERRUPTED_MARK = "\n\n（上一条回复因切页/刷新中断，未完整显示）";
+    /** 流完整结束存原文；取消/出错存已生成部分并标注中断，恢复时明确可见、不冒充完整问题。 */
     private Flux<String> persistAi(Long chatId, Flux<String> flux) {
         StringBuilder buf = new StringBuilder();
         java.util.concurrent.atomic.AtomicBoolean saved = new java.util.concurrent.atomic.AtomicBoolean(false);
         return flux.doOnNext(buf::append)
-                .doFinally(signal -> {
+                .doOnComplete(() -> {
                     if (saved.compareAndSet(false, true)) saveMessage(chatId, "ai", buf.toString());
+                })
+                .doFinally(signal -> {
+                    if (signal != reactor.core.publisher.SignalType.ON_COMPLETE
+                            && saved.compareAndSet(false, true) && !buf.toString().isBlank())
+                        saveMessage(chatId, "ai", buf.toString() + INTERRUPTED_MARK);
                 });
+    }
+    /** 继续面试时的防重复开场指令：已有对话记录时禁止重新自我介绍/重问首题。 */
+    public static String antiRepeatInstruction(boolean hasPriorAi, boolean interrupted) {
+        if (!hasPriorAi) return "";
+        return "【续聊约束】本场面试已经开始并问过问题，禁止重新开场白、禁止自我介绍、禁止重复已问过的首题；"
+                + (interrupted ? "上一条面试官回复曾因切页中断未完整显示，不要假装它完整，也不要因此重开一场；" : "")
+                + "请直接基于候选人刚才的回答点评并提出下一个问题。 ";
+    }
+
+    /** 简历内容：Redis 优先，异常/未命中回退 DB；DB 也无则抛业务异常（调用方须在落库前调用）。 */
+    private String loadResumeContent(User loginUser) {
+        String resumeContent = null;
+        try {
+            resumeContent = redisTemplate.opsForValue().get(loginUser.getResumeId());
+        } catch (Exception e) {
+            log.warn("Redis 读取简历失败，回退数据库: {}", e.getMessage());
+        }
+        if (resumeContent == null) {
+            Resume resumeFromDB = resumeService.getByResumeId(loginUser.getResumeId());
+            if (resumeFromDB == null) throw ResumeException.notFound();
+            resumeContent = JSONUtil.toJsonStr(resumeFromDB);
+        }
+        return resumeContent;
     }
 
     @Override
@@ -131,9 +163,17 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
 
     @Override
     public Flux<String> startInterviewChat(HttpServletRequest request, String interviewType) {
+        // 校验全部前置于落库：token 上限/简历存在性先过，失败不留孤儿场次
         User loginUser = userService.getLoginUser(request);
         requireResume(loginUser);
+        if (tokenLimitService != null) tokenLimitService.check("interview_stream", loginUser.getId());
+        String resumeContent = loadResumeContent(loginUser);
         String type = normalizeType(interviewType);
+        // 关闭旧的进行中场次，避免多场 INTERVIEWING 并存、恢复/续聊串场
+        lambdaUpdate().eq(InterviewChat::getUserId, loginUser.getId())
+                .eq(InterviewChat::getStatus, InterviewChatEnum.INTERVIEWING.name())
+                .set(InterviewChat::getStatus, "FINISHED")
+                .set(InterviewChat::getUpdatedTime, LocalDateTime.now()).update();
         InterviewChat interviewChat = new InterviewChat();
         interviewChat.setUserId(loginUser.getId());
         interviewChat.setResumeId(loginUser.getResumeId());
@@ -145,22 +185,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         interviewChat.setUpdatedTime(LocalDateTime.now());
         save(interviewChat);
         final Long chatId = interviewChat.getChatId();
-
-        //从redis中获取简历内容
-        log.info("========== 开始面试流程 ==========");
-        log.info("步骤1: 获取简历内容");
-        String resumeContent = redisTemplate.opsForValue().get(loginUser.getResumeId()); // 简历缓存key后续可统一
-        if(resumeContent == null){
-            //从数据库中读取简历内容
-            log.info("Redis中未找到简历，从数据库读取");
-            Resume resumeFromDB = resumeService.getByResumeId(loginUser.getResumeId());
-            if (resumeFromDB == null) {
-                throw ResumeException.notFound();
-            }
-            resumeContent = JSONUtil.toJsonStr(resumeFromDB);
-        }
-        
-        log.info("步骤2: 使用RAG增强的AI面试官进行对话");
+        log.info("========== 开始面试流程 chatId={} ==========", chatId);
         String userInput = configuredPersona(type) + extraPrompt() + ("RELAY".equals(type) ? " 现在第1轮：" + configuredPersona("TECH") + " 请以技术面试官身份开场。" : "") + " 面试官你好，这是我的简历内容：" + resumeContent;
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
             String.valueOf(chatId), userInput, resumeContent, loginUser.getId()));
@@ -168,37 +193,49 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
 
     @Override
     public Flux<String> continueInterviewChat(HttpServletRequest request, String userInput) {
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("回答", userInput, 5000);
+        if (userInput == null || userInput.isBlank())
+            throw new ResumeException(30007, "回答不能为空");
+        // 校验全部前置于落库：token 上限/简历/进行中场次先过，失败不落孤儿消息
         User loginUser = userService.getLoginUser(request);
         requireResume(loginUser);
-        log.info("用户 {} 继续面试，输入: {}", loginUser.getId(), userInput);
-        
-        // 获取简历内容
-        String resumeContent = redisTemplate.opsForValue().get(loginUser.getResumeId()); // 简历缓存key后续可统一
-        if(resumeContent == null){
-            Resume resumeFromDB = resumeService.getByResumeId(loginUser.getResumeId());
-            if (resumeFromDB == null) {
-                throw ResumeException.notFound();
-            }
-            resumeContent = JSONUtil.toJsonStr(resumeFromDB);
-        }
-        
+        if (tokenLimitService != null) tokenLimitService.check("interview_stream", loginUser.getId());
         InterviewChat chat = currentChat(loginUser.getId());
-        Long chatId = chat == null ? null : chat.getChatId();
+        if (chat == null) throw new ResumeException(30003, "没有进行中的面试，请先开始面试");
+        String resumeContent = loadResumeContent(loginUser);
+        log.info("用户 {} 继续面试 chatId={}", loginUser.getId(), chat.getChatId());
+        Long chatId = chat.getChatId();
+        boolean hasPriorAi = false, interrupted = false;
+        java.util.List<InterviewMessage> prior = java.util.List.of();
+        {
+            prior = interviewMessageMapper.selectList(new LambdaQueryWrapper<InterviewMessage>()
+                    .eq(InterviewMessage::getChatId, chatId).eq(InterviewMessage::getRole, "ai")
+                    .orderByDesc(InterviewMessage::getId).last("limit 1"));
+            hasPriorAi = !prior.isEmpty();
+            interrupted = hasPriorAi && prior.get(0).getContent() != null
+                    && prior.get(0).getContent().contains("因切页/刷新中断");
+        }
+        String antiRepeat = antiRepeatInstruction(hasPriorAi, interrupted);
+        if (hasPriorAi) {
+            String lastQ = prior.get(0).getContent();
+            if (lastQ != null && lastQ.length() > 800) lastQ = lastQ.substring(0, 800);
+            antiRepeat += "面试官上一问（来自记录）：" + lastQ + " 候选人回答见下。 ";
+        }
         saveMessage(chatId, "user", userInput);
         String typedInput;
-        if (chat != null && "RELAY".equals(chat.getInterviewType())) {
+        if ("RELAY".equals(chat.getInterviewType())) {
             long answered = interviewMessageMapper.selectCount(new LambdaQueryWrapper<InterviewMessage>()
                     .eq(InterviewMessage::getChatId, chatId).eq(InterviewMessage::getRole, "user"));
             String round = relayRound((int) answered);
             boolean switched = answered == 3 || answered == 6;
-            typedInput = persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + configuredPersona(round)
+            typedInput = antiRepeat + persona("RELAY") + " 当前第" + (answered / 3 + 1) + "轮：" + configuredPersona(round)
                     + (switched ? " 本轮刚切换面试官，请先用一句话自我介绍，紧接着在同一条消息里提出你的第一个问题（HR面先请候选人自我介绍），不要只说交接语就停下等回复，不要重复已问问题。" : "")
                     + " " + userInput;
         } else {
-            typedInput = (chat == null ? "" : configuredPersona(chat.getInterviewType()) + " ") + userInput;
+            typedInput = antiRepeat + configuredPersona(chat.getInterviewType()) + " " + userInput;
         }
         return persistAi(chatId, interViewAssistant.chatStreamWithRag(
-            chatId == null ? loginUser.getResumeId() : String.valueOf(chatId), typedInput, resumeContent, loginUser.getId()));
+            String.valueOf(chatId), typedInput, resumeContent, loginUser.getId()));
     }
     
     @Override
@@ -244,6 +281,8 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
             report.setOverallScore(scoring.apply(j.getInt("overallScore", 60), answerCount));
             report.setSummary(j.getStr("summary")); report.setStrengths(j.getStr("strengths"));
             report.setWeaknesses(j.getStr("weaknesses")); report.setSuggestions(j.getStr("suggestions"));
+        } catch (com.muyulu.aijavainterviewer.common.exception.BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("报告生成失败，规则兜底", e);
             long answers = answerCount;
@@ -297,7 +336,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
         // 构建 Graph State
         InterviewGraphState state = new InterviewGraphState();
         state.setResumeFile(resumeFile);
-        state.setQuestionCount(questionCount != null ? questionCount : 20);
+        state.setQuestionCount(com.muyulu.aijavainterviewer.service.TokenLimitService.clampQuestionCount(questionCount, 20));
         state.setUserId(loginUser.getId());
         state.setResumeId(loginUser.getResumeId());
         
@@ -328,7 +367,7 @@ public class InterviewChatServiceImpl extends ServiceImpl<InterviewChatMapper, I
                 + "\n实习经验：" + nullToEmpty(resume.getInternshipExperience());
         InterviewGraphState state = new InterviewGraphState();
         state.setResumeContent(content);
-        state.setQuestionCount(questionCount != null ? questionCount : 20);
+        state.setQuestionCount(com.muyulu.aijavainterviewer.service.TokenLimitService.clampQuestionCount(questionCount, 20));
         state.setUserId(loginUser.getId());
         state.setResumeId(loginUser.getResumeId());
         QuestionPool questionPool = interviewGraphService.generateQuestionPool(state);

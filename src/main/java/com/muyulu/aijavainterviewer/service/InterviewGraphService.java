@@ -32,6 +32,8 @@ public class InterviewGraphService {
 
     @Resource
     private AiCallLogService aiCallLogService;
+    @Resource
+    private TokenLimitService tokenLimitService;
     
     public InterviewGraphService(FileToStringConverterTool fileConverter, 
                                 RagService ragService,
@@ -45,6 +47,8 @@ public class InterviewGraphService {
      * 生成问题池 (手动编排 Graph 流程)
      */
     public QuestionPool generateQuestionPool(InterviewGraphState state) {
+        if (tokenLimitService != null) tokenLimitService.check("question_pool", state.getUserId());
+        state.setQuestionCount(TokenLimitService.clampQuestionCount(state.getQuestionCount(), 20));
         log.info("========== 开始生成问题池 ==========");
         log.info("期望生成问题数: {}, 难度分布: 基础{}% / 进阶{}% / 高级{}%", 
                 state.getQuestionCount(),
@@ -283,7 +287,9 @@ public class InterviewGraphService {
         prompt.append("  {\n");
         prompt.append("    \"content\": \"问题内容\",\n");
         prompt.append("    \"category\": \"技术分类(java/spring/redis/mysql等)\",\n");
-        prompt.append("    \"keywords\": \"关联技术点(逗号分隔)\"\n");
+        prompt.append("    \"keywords\": \"关联技术点(逗号分隔)\",\n");
+        prompt.append("    \"keyPoints\": [\"答题要点1\", \"答题要点2\", \"答题要点3\"],\n");
+        prompt.append("    \"suggestedAnswer\": \"参考答法(150字内)\"\n");
         prompt.append("  }\n");
         prompt.append("]\n");
         prompt.append("```\n\n");
@@ -293,6 +299,7 @@ public class InterviewGraphService {
         prompt.append("2. 结合知识库内容，提出有深度的问题\n");
         prompt.append("3. 问题具体明确，避免泛泛而谈\n");
         prompt.append("4. 只返回JSON数组，不要其他文字\n");
+        prompt.append("5. 每题必须附 keyPoints 3-5 条答题要点和 suggestedAnswer 参考答法\n");
         
         return prompt.toString();
     }
@@ -300,60 +307,61 @@ public class InterviewGraphService {
     /**
      * 解析 AI 返回的问题列表
      */
-    private List<Question> parseQuestions(String response, Question.DifficultyLevel level) {
+    // 包级可见供单测回归旧格式
+    List<Question> parseQuestions(String response, Question.DifficultyLevel level) {
         List<Question> questions = new ArrayList<>();
-        
+        if (response == null) return questions;
+        int a = response.indexOf("["), b = response.lastIndexOf("]");
+        if (a < 0 || b <= a) { log.warn("AI 返回无 JSON 数组"); return questions; }
+        String json = response.substring(a, b + 1);
         try {
-            // 提取 JSON 部分
-            String json = response;
-            if (response.contains("```json")) {
-                json = response.substring(response.indexOf("["), response.lastIndexOf("]") + 1);
-            } else if (response.contains("```")) {
-                json = response.substring(response.indexOf("["), response.lastIndexOf("]") + 1);
+            com.fasterxml.jackson.databind.JsonNode arr =
+                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            if (!arr.isArray()) return questions;
+            for (com.fasterxml.jackson.databind.JsonNode item : arr) {
+                if (!item.isObject()) continue;
+                String content = text(item, "content");
+                if (content == null || content.isBlank()) continue;
+                Question q = new Question();
+                q.setLevel(level);
+                q.setSource("AI_GENERATED");
+                q.setContent(content);
+                String category = text(item, "category");
+                q.setCategory(category != null ? category.toLowerCase(java.util.Locale.ROOT) : "general");
+                q.setKeywords(text(item, "keywords"));
+                q.setSuggestedAnswer(text(item, "suggestedAnswer"));
+                List<String> points = new ArrayList<>();
+                com.fasterxml.jackson.databind.JsonNode kp = item.get("keyPoints");
+                if (kp != null && kp.isArray()) kp.forEach(n -> { if (!n.asText().isBlank()) points.add(n.asText()); });
+                q.setKeyPoints(points);
+                questions.add(q);
             }
-            
-            // 简单的 JSON 解析 (这里可以用 Jackson 或 Gson)
-            json = json.trim();
-            if (!json.startsWith("[")) {
-                log.warn("AI 返回格式不正确，尝试修复");
-                return Collections.emptyList();
-            }
-            
-            // 手动解析 (简化版，生产环境建议用 JSON 库)
-            String[] items = json.split("\\},\\s*\\{");
-            for (String item : items) {
-                try {
-                    Question q = new Question();
-                    q.setLevel(level);
-                    q.setSource("AI_GENERATED");
-                    
-                    // 提取 content
-                    String content = extractJsonValue(item, "content");
-                    q.setContent(content);
-                    
-                    // 提取 category
-                    String category = extractJsonValue(item, "category");
-                    q.setCategory(category != null ? category.toLowerCase() : "general");
-                    
-                    // 提取 keywords
-                    String keywords = extractJsonValue(item, "keywords");
-                    q.setKeywords(keywords);
-                    
-                    if (content != null && !content.isEmpty()) {
-                        questions.add(q);
-                    }
-                } catch (Exception e) {
-                    log.warn("解析单个问题失败: {}", item, e);
-                }
-            }
-            
+            return questions;
         } catch (Exception e) {
-            log.error("解析问题列表失败", e);
+            log.warn("Jackson 解析问题失败，回退正则解析: {}", e.getMessage());
         }
-        
+        // 旧格式兜底：正则提取字符串字段
+        for (String item : json.split("\\},\\s*\\{")) {
+            String content = extractJsonValue(item, "content");
+            if (content == null || content.isEmpty()) continue;
+            Question q = new Question();
+            q.setLevel(level);
+            q.setSource("AI_GENERATED");
+            q.setContent(content);
+            String category = extractJsonValue(item, "category");
+            q.setCategory(category != null ? category.toLowerCase(java.util.Locale.ROOT) : "general");
+            q.setKeywords(extractJsonValue(item, "keywords"));
+            q.setKeyPoints(List.of());
+            questions.add(q);
+        }
         return questions;
     }
-    
+
+    private String text(com.fasterxml.jackson.databind.JsonNode node, String field) {
+        com.fasterxml.jackson.databind.JsonNode v = node.get(field);
+        return v == null || v.isNull() ? null : v.asText();
+    }
+
     /**
      * 简单的 JSON 值提取
      */

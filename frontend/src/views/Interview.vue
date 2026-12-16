@@ -30,7 +30,7 @@
             v-model="input"
             type="textarea"
             :rows="3"
-            :placeholder="voiceSupported ? '点麦克风语音回答，识别文字会出现在这里，确认无误后发送。也可以直接打字。' : '当前浏览器不支持语音识别，请打字回答（Chrome / Edge 支持语音）。'"
+            :placeholder="voiceBlockedByHttp ? '当前为 HTTP 环境，浏览器禁止语音识别，请用 HTTPS 打开或直接打字回答。' : voiceSupported ? '点麦克风语音回答，识别文字会出现在这里，确认无误后发送。也可以直接打字。' : '当前浏览器不支持语音识别，请打字回答（Chrome / Edge 支持语音）。'"
             :disabled="!started || streaming"
           />
           <div class="voice-actions">
@@ -38,7 +38,7 @@
               type="button"
               class="mic-btn"
               :class="{ recording }"
-              :disabled="!started || streaming || !voiceSupported"
+              :disabled="streaming"
               :aria-label="recording ? '停止录音' : '开始语音回答'"
               @click="toggleVoice"
             >
@@ -110,27 +110,26 @@ import { ElMessage, type UploadFile } from 'element-plus'
 import StatusBar from '@/components/StatusBar.vue'
 import ScoreChart from '@/components/ScoreChart.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import { postSse } from '@/composables/useSsePost'
+import { postSse, abortSse } from '@/composables/useSsePost'
 import { interviewApi } from '@/api/interview'
 import { resumeApi } from '@/api/resume'
 import { mistakesApi } from '@/api/mistakes'
-import { useInterviewStore } from '@/stores/interview'
+import { useInterviewStore, type InterviewMsg } from '@/stores/interview'
+import { useAuthStore } from '@/stores/auth'
+import { storeToRefs } from 'pinia'
 import { safeMarkdown } from '@/utils/safeMarkdown'
 import { useRouter } from 'vue-router'
 const router = useRouter()
 
-interface Msg { role: 'ai' | 'user'; text: string }
-
-const messages = ref<Msg[]>([])
+type Msg = InterviewMsg
+const interviewStore = useInterviewStore()
+const { messages, streaming, streamError, started } = storeToRefs(interviewStore)
 const chatBox = ref<HTMLElement | null>(null)
 watch(() => messages.value.map(m => m.text).join(''), async () => {
   await nextTick()
   if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight
 })
 const input = ref('')
-const started = ref(false)
-const streaming = ref(false)
-const streamError = ref('')
 const hasResume = ref(false)
 const resumeChecked = ref(false)
 const pool = ref(useInterviewStore().pool)
@@ -140,8 +139,6 @@ const questionCount = ref(20)
 const interviewType = ref('RELAY')
 const finishing = ref(false)
 const poolLoading = ref(false)
-const interviewStore = useInterviewStore()
-
 function onPoolFile(file: UploadFile) {
   poolFile.value = (file.raw as File) ?? null
   poolFiles.value = [file]
@@ -196,6 +193,7 @@ function stream(url: string, params: Record<string, string>, target: Msg) {
   })
 }
 async function onStart() {
+  restoreSeq++ // 用户已主动开始，挂起的恢复结果作废
   if (!hasResume.value) {
     ElMessage.warning('请先上传简历，再开始模拟面试')
     return
@@ -228,6 +226,8 @@ async function onFinish() {
   finally { finishing.value = false }
 }
 function onReset() {
+  restoreSeq++
+  abortSse(); streaming.value = false
   if (recording.value) recognition?.stop()
   messages.value = []
   input.value = ''
@@ -256,11 +256,15 @@ type SpeechRecognitionLike = {
 const SpeechRecognitionCtor =
   (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
 const voiceSupported = !!SpeechRecognitionCtor
+// Chrome 仅在安全上下文（HTTPS 或 localhost）允许麦克风/语音识别；
+// 明文 HTTP 的 IP 站点 isSecureContext=false，构造器存在但 start 必被拒。
+const voiceBlockedByHttp = voiceSupported && !window.isSecureContext
 const recording = ref(false)
 let recognition: SpeechRecognitionLike | null = null
 let voiceBase = ''
 
 const voiceHint = computed(() => {
+  if (voiceBlockedByHttp) return '当前为 HTTP 环境，浏览器禁止语音，请用 HTTPS 或打字回答'
   if (!voiceSupported) return '语音不可用，可打字回答'
   if (recording.value) return '录音中，再点一次停止'
   if (!started.value) return '开始面试后可语音回答'
@@ -268,7 +272,13 @@ const voiceHint = computed(() => {
 })
 
 function toggleVoice() {
-  if (!voiceSupported || streaming.value) return
+  if (voiceBlockedByHttp) {
+    ElMessage.warning('当前为 HTTP 环境，浏览器禁止语音识别，请用 HTTPS 打开或打字回答')
+    return
+  }
+  if (!voiceSupported) { ElMessage.warning('当前浏览器不支持语音识别，请用 Chrome / Edge 或打字回答'); return }
+  if (streaming.value) return
+  if (!started.value && !recording.value) { ElMessage.info('先点「开始面试」，开始后可语音回答'); return }
   if (recording.value) {
     recognition?.stop()
     return
@@ -291,7 +301,11 @@ function toggleVoice() {
   }
   recognition.onerror = (e: any) => {
     recording.value = false
-    if (e?.error === 'not-allowed') ElMessage.warning('麦克风权限被拒绝，请在浏览器设置中允许，或打字回答')
+    if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed')
+      ElMessage.warning(window.isSecureContext
+        ? '麦克风权限被拒绝，请在浏览器设置中允许，或打字回答'
+        : '当前为 HTTP 环境，浏览器禁止语音识别，请用 HTTPS 打开或打字回答')
+    else if (e?.error === 'network') ElMessage.warning('语音识别网络异常（Chrome 识别走云端），可打字或重试')
     else if (e?.error && e.error !== 'aborted' && e.error !== 'no-speech')
       ElMessage.warning('语音识别中断，可继续打字或重试')
   }
@@ -303,17 +317,25 @@ function toggleVoice() {
     ElMessage.warning('语音识别启动失败，可打字回答')
   }
 }
-onBeforeUnmount(() => recognition?.stop())
+onBeforeUnmount(() => { recognition?.stop() }) // 切页不 abort 面试流：后台继续，回来完整显示
 
+let restoreSeq = 0
 onMounted(async () => {
+  const myRestore = ++restoreSeq
+  const sessionGen = useAuthStore().getSessionGen()
+  const stale = () => myRestore !== restoreSeq || useAuthStore().getSessionGen() !== sessionGen
   try { hasResume.value = await resumeApi.check() } catch { hasResume.value = false }
   finally { resumeChecked.value = true }
-  // 恢复未结束的面试（切页回来继续）
+  if (stale()) return
+  // 恢复未结束的面试；本会话已有消息/正在流式时不覆盖（防截断恢复盖掉完整流）
+  if (messages.value.length || streaming.value) return
   try {
     const list = await interviewApi.history()
+    if (stale() || messages.value.length || streaming.value) return // 恢复期间已开始新面试/切账号，旧恢复不覆盖
     const cur = (list || []).find((h: any) => h.status === 'INTERVIEWING' && (h.messageCount ?? 0) > 0)
     if (cur) {
       const d = await interviewApi.historyDetail(cur.chatId ?? cur.id)
+      if (stale() || messages.value.length || streaming.value) return
       const msgs = d?.messages || []
       if (msgs.length) {
         messages.value = msgs.map((m: any) => ({ role: m.role === 'user' ? 'user' : 'ai', text: m.content || m.text || '' }))

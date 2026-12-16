@@ -26,6 +26,7 @@ public class PromptConfigService {
     public static final String KEY_RESUME = "prompt_resume_analysis";
     public static final String KEY_SCORING = "scoring_rule";
     public static final String KEY_EXTRA = "interviewer_extra";
+    public static final String KEY_TOKEN_LIMIT = "token_limit_daily";
 
     public static final List<String> KEYS = List.of(KEY_TECH, KEY_HR, KEY_PRESSURE, KEY_RESUME, KEY_SCORING);
 
@@ -37,6 +38,7 @@ public class PromptConfigService {
         DEFAULTS.put(KEY_RESUME, "你是专业的简历分析专家，擅长提取和结构化简历信息，并给出有证据的优化建议。"
                 + "analysis.highlights 与 suggestions 各最多3条，每条必须引用简历原文作为 evidence，没有原文证据的不要输出，禁止编造用户没有的经历。"
                 + "aiQualityScore 是表达质量分(0-100)，按表达清晰度、职责具体度、成果量化程度评估。");
+        DEFAULTS.put(KEY_TOKEN_LIMIT, "{\"dailyLimit\":0}");
         DEFAULTS.put(KEY_SCORING, "{\"completionWeight\":40,\"singleAnswerCap\":30,\"noAnswerNoReport\":true,\"expectedAnswers\":9}");
     }
 
@@ -83,7 +85,7 @@ public class PromptConfigService {
 
     /** 保存新版本：写当前值 + 追加历史版本，返回新版本号。 */
     public int save(String key, String content, String updatedBy) {
-        if (!KEYS.contains(key) && !KEY_EXTRA.equals(key)) throw new IllegalArgumentException("未知配置项: " + key);
+        if (!KEYS.contains(key) && !KEY_EXTRA.equals(key) && !KEY_TOKEN_LIMIT.equals(key)) throw new IllegalArgumentException("未知配置项: " + key);
         Integer cur = null;
         List<Integer> rows = jdbcTemplate.queryForList(
                 "select version from prompt_config where config_key=?", Integer.class, key);

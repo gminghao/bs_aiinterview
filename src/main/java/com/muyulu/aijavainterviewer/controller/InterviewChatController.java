@@ -2,7 +2,9 @@ package com.muyulu.aijavainterviewer.controller;
 
 import com.muyulu.aijavainterviewer.common.annotation.RateLimit;
 import com.muyulu.aijavainterviewer.common.annotation.RequireLogin;
+import com.muyulu.aijavainterviewer.model.dto.TextBodyRequest;
 import com.muyulu.aijavainterviewer.model.vo.QuestionPoolVO;
+import jakarta.validation.Valid;
 import com.muyulu.aijavainterviewer.common.Result;
 import com.muyulu.aijavainterviewer.service.InterviewChatService;
 import jakarta.annotation.Resource;
@@ -33,6 +35,8 @@ public class InterviewChatController {
         return interviewChatService.startInterviewChat(request, interviewType);
     }
 
+    @RateLimit(name = "interview_finish", capacity = 10, rate = 5,
+            limitType = RateLimit.LimitType.USER, message = "报告生成过于频繁，请稍后再试")
     @PostMapping("/finish")
     @RequireLogin
     public Result<?> finish(HttpServletRequest request) {
@@ -61,7 +65,10 @@ public class InterviewChatController {
         message = "回复过于频繁，请稍后再试"
     )
     public Flux<String> continueInterviewChat(HttpServletRequest request,
-                                              @RequestParam("userInput") String userInput) {
+                                              @Valid @RequestBody TextBodyRequest body) {
+        String userInput = body == null ? null : body.userInput();
+        if (userInput == null || userInput.isBlank())
+            throw new com.muyulu.aijavainterviewer.common.exception.BusinessException(400, "回答不能为空");
         return interviewChatService.continueInterviewChat(request, userInput);
     }
     

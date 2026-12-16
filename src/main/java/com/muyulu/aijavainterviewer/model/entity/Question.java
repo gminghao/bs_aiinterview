@@ -46,6 +46,11 @@ public class Question {
      * 参考答案 (可选)
      */
     private String suggestedAnswer;
+
+    /**
+     * 答题要点 (练习判题依据，生成时附带)
+     */
+    private java.util.List<String> keyPoints;
     
     /**
      * 难度级别枚举

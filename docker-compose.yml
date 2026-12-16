@@ -31,6 +31,15 @@ services:
       - ./interview_chat.sql:/docker-entrypoint-initdb.d/03_interview_chat.sql:ro
       - ./mistake_book.sql:/docker-entrypoint-initdb.d/04_mistake_book.sql:ro
       - ./vector_store.sql:/docker-entrypoint-initdb.d/05_vector_store.sql:ro
+      - ./db/migration/V2__resume_file_meta.sql:/docker-entrypoint-initdb.d/06_V2__resume_file_meta.sql:ro
+      - ./db/migration/V3__resume_analysis.sql:/docker-entrypoint-initdb.d/07_V3__resume_analysis.sql:ro
+      - ./db/migration/V4__interview_history.sql:/docker-entrypoint-initdb.d/08_V4__interview_history.sql:ro
+      - ./db/migration/V5__resume_markdown.sql:/docker-entrypoint-initdb.d/09_V5__resume_markdown.sql:ro
+      - ./db/migration/V6__admin.sql:/docker-entrypoint-initdb.d/10_V6__admin.sql:ro
+      - ./db/migration/V7__multi_resume.sql:/docker-entrypoint-initdb.d/11_V7__multi_resume.sql:ro
+      - ./db/migration/V8__admin_refactor.sql:/docker-entrypoint-initdb.d/12_V8__admin_refactor.sql:ro
+      - ./db/migration/V9__practice.sql:/docker-entrypoint-initdb.d/13_V9__practice.sql:ro
+      - ./db/migration/V10__token_version.sql:/docker-entrypoint-initdb.d/14_V10__token_version.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${POSTGRES_DB:-aiinterview}"]
       interval: 5s
@@ -75,6 +84,8 @@ services:
       - .env
     environment:
       TZ: Asia/Shanghai
+      # 容器内监听所有网卡，宿主机 ports 仍只绑 127.0.0.1，公网不可直达 8123
+      SERVER_ADDRESS: 0.0.0.0
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-aiinterview}
       SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 未设置，请复制 .env.example 为 .env 并填写}
@@ -90,7 +101,7 @@ services:
       TESSDATA_PREFIX: "/usr/share/tesseract-ocr/5/tessdata"
       RESUME_STORAGE_DIR: "/app/data/resumes"
     ports:
-      - "8123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - resume-files:/app/data/resumes
 

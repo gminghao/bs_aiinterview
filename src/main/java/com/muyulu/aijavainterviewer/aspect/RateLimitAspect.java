@@ -31,7 +31,7 @@ public class RateLimitAspect {
     @Autowired
     private RedissonClient redissonClient;
 
-    private static final String RATE_LIMIT_KEY_PREFIX = "rate_limit:";
+    private static final String RATE_LIMIT_KEY_PREFIX = "rate_limit:v2:";
 
     @Around("@annotation(com.muyulu.aijavainterviewer.common.annotation.RateLimit)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -44,34 +44,34 @@ public class RateLimitAspect {
         }
 
         // 构建限流器 Key
-        String key = buildRateLimitKey(rateLimit, method);
-        
-        // 获取或创建限流器
-        RRateLimiter rateLimiter = redissonClient.getRateLimiter(key);
-        
-        // 初始化限流器配置（如果未初始化）
-        if (!rateLimiter.isExists()) {
-            // 令牌桶算法：capacity 为桶容量，rate 为每秒生成的令牌数
-            rateLimiter.trySetRate(
-                RateType.OVERALL,      // 全局限流模式
-                rateLimit.rate(),      // 速率
-                1,                     // 时间间隔
-                RateIntervalUnit.SECONDS // 时间单位
-            );
-            log.info("初始化限流器: key={}, rate={}/s, capacity={}", 
-                    key, rateLimit.rate(), rateLimit.capacity());
+        String key = buildRateLimitKey(rateLimit, method) + ":c" + rateLimit.capacity() + "r" + rateLimit.rate(); // 额度变更自动换新限流器
+
+        boolean acquired;
+        try {
+            RRateLimiter rateLimiter = redissonClient.getRateLimiter(key);
+            if (!rateLimiter.isExists()) {
+                rateLimiter.trySetRate(
+                    RateType.OVERALL,
+                    rateLimit.capacity(),
+                    rateLimit.rate(),
+                    RateIntervalUnit.MINUTES
+                );
+                log.info("初始化限流器: key={}, capacity={} per {}min", key, rateLimit.capacity(), rateLimit.rate());
+            }
+            acquired = rateLimiter.tryAcquire(1);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            // Redis 异常明确 503，不静默放行（限流失效）也不裸抛堆栈 500
+            log.error("限流 Redis 异常 key={}: {}", key, e.getMessage());
+            throw new BusinessException(503, "服务繁忙，请稍后重试");
         }
 
-        // 尝试获取令牌
-        boolean acquired = rateLimiter.tryAcquire(1);
-        
         if (!acquired) {
             log.warn("限流触发: key={}, message={}", key, rateLimit.message());
             throw new BusinessException(429, rateLimit.message());
         }
 
-        log.debug("限流通过: key={}, 剩余令牌: {}", key, rateLimiter.availablePermits());
-        
         // 执行目标方法
         return joinPoint.proceed();
     }
@@ -94,7 +94,7 @@ public class RateLimitAspect {
                 if (attributes != null) {
                     HttpServletRequest request = attributes.getRequest();
                     Object userId = request.getAttribute("userId");
-                    suffix = userId != null ? ":user:" + userId : ":anonymous";
+                    suffix = userId != null ? ":user:" + userId : ":ip:" + getClientIp(request);
                 }
             }
             case IP -> {
@@ -120,17 +120,37 @@ public class RateLimitAspect {
      * 获取客户端真实 IP
      */
     private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
+        // 只信任本机反代(127.0.0.1/::1)的转发头；内网段来源一律不信任，防伪造 X-Real-IP 绕限流。
+        // 注意容器部署下 remoteAddr 为网桥网关，IP 维度会退化为共享桶（USER 维度不受影响），见验收报告。
+        String remote = request.getRemoteAddr();
+        boolean trustedProxy = "127.0.0.1".equals(remote) || "::1".equals(remote)
+                || "0:0:0:0:0:0:0:1".equals(remote);
+        if (!trustedProxy) return remote;
+        String ip = request.getHeader("X-Real-IP");
+        if (!isValidIp(ip)) {
+            String xff = request.getHeader("X-Forwarded-For");
+            ip = null;
+            if (xff != null && !xff.isBlank()) {
+                String[] parts = xff.split(",");
+                String last = parts[parts.length - 1].trim(); // 末段为反代追加的真实 IP，首段可伪造
+                if (isValidIp(last)) ip = last;
+            }
         }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
+        return ip == null ? remote : ip.trim();
+    }
+
+    /** IP 格式校验：IPv4 四段 0-255，或含冒号的 IPv6 字面量（仅十六进制/冒号/点）。 */
+    static boolean isValidIp(String ip) {
+        if (ip == null) return false;
+        String v = ip.trim();
+        if (v.isEmpty() || "unknown".equalsIgnoreCase(v)) return false;
+        if (v.contains(":")) return v.matches("[0-9a-fA-F:.]+") && v.length() <= 45;
+        String[] parts = v.split("\\.");
+        if (parts.length != 4) return false;
+        for (String part : parts) {
+            if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(Character::isDigit)) return false;
+            if (Integer.parseInt(part) > 255) return false;
         }
-        // 处理多个 IP 的情况，取第一个
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
+        return true;
     }
 }

@@ -53,7 +53,9 @@ public class ResumeController {
                 .eq(Resume::getIsCurrent, true).one();
         if (r != null) return r;
         if (u.getResumeId() == null) return null;
-        return resumeService.lambdaQuery().eq(Resume::getResumeId, u.getResumeId()).one();
+        // 回退查询必须带 userId，防 resumeId 撞/串到他人简历
+        return resumeService.lambdaQuery().eq(Resume::getResumeId, u.getResumeId())
+                .eq(Resume::getUserId, u.getId()).one();
     }
     private void activate(User u, Resume r) {
         resumeService.lambdaUpdate().eq(Resume::getUserId, u.getId())
@@ -82,6 +84,7 @@ public class ResumeController {
         return Result.success(out);
     }
     @PostMapping("/{id}/activate")
+    @Transactional
     @RequireLogin
     public Result<Boolean> activateResume(@PathVariable Long id, HttpServletRequest request) {
         User u = userService.getLoginUser(request);
@@ -90,20 +93,26 @@ public class ResumeController {
         activate(u, r); return Result.success(true);
     }
     @DeleteMapping("/{id}")
+    @Transactional
     @RequireLogin
     public Result<Boolean> deleteResume(@PathVariable Long id, HttpServletRequest request) {
         User u = userService.getLoginUser(request);
         Resume r = resumeService.getById(id);
         if (r == null || !u.getId().equals(r.getUserId())) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30004, "简历不存在");
-        var all = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId()).list();
-        if (all.size() <= 1) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30005, "至少保留一份简历");
-        boolean wasCurrent = Boolean.TRUE.equals(r.getIsCurrent());
+        boolean wasCurrent = Boolean.TRUE.equals(r.getIsCurrent())
+                || (r.getResumeId() != null && r.getResumeId().equals(u.getResumeId()));
         resumeFileStorage.deleteQuietly(r.getStoredFileName());
         resumeService.removeById(id);
         if (wasCurrent) {
             Resume next = resumeService.lambdaQuery().eq(Resume::getUserId, u.getId())
                     .orderByDesc(Resume::getUpdateTime).last("limit 1").one();
-            if (next != null) activate(u, next);
+            if (next != null) {
+                activate(u, next);
+            } else {
+                // 删掉最后一份：清空当前简历指针，回到空状态可重新上传
+                userService.lambdaUpdate().eq(User::getId, u.getId())
+                        .set(User::getResumeId, null).update();
+            }
         }
         return Result.success(true);
     }
@@ -113,7 +122,7 @@ public class ResumeController {
         User u = userService.getLoginUser(request);
         Resume r = resumeService.getById(id);
         if (r == null || !u.getId().equals(r.getUserId())) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30004, "简历不存在");
-        r.setTitle(body.getOrDefault("title", r.getTitle())); resumeService.updateById(r);
+        r.setTitle(body == null || body.get("title") == null ? r.getTitle() : body.get("title")); resumeService.updateById(r);
         return Result.success(true);
     }
     static String toMarkdown(Resume r) {
@@ -134,12 +143,22 @@ public class ResumeController {
 
     @PutMapping("/markdown")
     @RequireLogin
-    public Result<?> saveMarkdown(@RequestBody java.util.Map<String, String> body, HttpServletRequest request) {
+    public Result<?> saveMarkdown(@RequestBody java.util.Map<String, Object> body, HttpServletRequest request) {
+        User u = userService.getLoginUser(request);
         Resume r = myResume(request);
         if (r == null) throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30001, "请先上传简历");
-        String md = body.getOrDefault("content", "");
-        r.setMarkdownContent(md);
+        Object rid = body == null ? null : body.get("resumeId");
+        // resumeId 必填：Long 全局序列化为字符串，前端回传是字符串，必须字符串比较
+        if (rid == null || String.valueOf(rid).isBlank()
+                || !String.valueOf(rid).equals(String.valueOf(r.getId())))
+            throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30005, "内容与当前简历不一致，请刷新后再保存");
+        Object contentObj = body.get("content");
+        String md = contentObj == null ? "" : String.valueOf(contentObj);
+        if (md.isBlank())
+            throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30008, "简历内容不能为空");
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("简历内容", md, 20000);
         // 保存后按新内容重跑规则检查并更新综合分（AI 分沿用上次）
+        String analysisJson = r.getAnalysisJson();
         try {
             ResumeRuleChecker.Result rule = resumeRuleChecker.check(md,
                     r.getProfessionalKnowledge(), r.getProjectExperience(), r.getInternshipExperience());
@@ -148,10 +167,21 @@ public class ResumeController {
                 ai = JSONUtil.parseObj(r.getAnalysisJson());
             }
             Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, ai);
-            r.setAnalysisJson(JSONUtil.toJsonStr(analysis));
+            analysisJson = JSONUtil.toJsonStr(analysis);
         } catch (Exception e) { log.warn("保存后重评分失败: {}", e.getMessage()); }
-        resumeService.updateById(r);
-        return Result.success("已保存并重新评分", JSONUtil.parseObj(r.getAnalysisJson()));
+        // 条件更新：仍为本人当前简历才写，只写内容/分析字段，绝不回写 isCurrent（防切走后复活串份）
+        boolean updated = resumeService.lambdaUpdate()
+                .eq(Resume::getId, r.getId())
+                .eq(Resume::getUserId, u.getId())
+                .and(w -> w.eq(Resume::getIsCurrent, true)
+                        .or().eq(Resume::getResumeId, u.getResumeId()))
+                .set(Resume::getMarkdownContent, md)
+                .set(Resume::getAnalysisJson, analysisJson)
+                .update();
+        if (!updated)
+            throw new com.muyulu.aijavainterviewer.common.exception.ResumeException(30005, "内容与当前简历不一致，请刷新后再保存");
+        return Result.success("已保存并重新评分",
+                analysisJson == null ? null : JSONUtil.parseObj(analysisJson));
     }
 
     @PostMapping("/rewrite")
@@ -160,7 +190,8 @@ public class ResumeController {
             limitType = RateLimit.LimitType.USER, message = "改写过于频繁，请稍后再试")
     public Result<String> rewrite(@RequestBody java.util.Map<String, String> body, HttpServletRequest request) {
         User me = userService.getLoginUser(request);
-        String text = body.getOrDefault("text", "").trim();
+        String text = body == null || body.get("text") == null ? "" : body.get("text").trim();
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("改写文本", text, 20000);
         if (text.isEmpty()) return Result.success("");
         String out = interViewAssistant.chat("rewrite-" + System.nanoTime(),
                 "把下面简历改写得更专业、动词开头。严格禁止编造原文没有的数字、指标、技能和经历，原文没有的量化数据不要 invent，只能优化表达。只输出改写结果，不要解释：\n" + text, "resume_rewrite", me.getId());
@@ -250,7 +281,8 @@ public class ResumeController {
             return Result.success(null);
         }
         Resume resume = resumeService.lambdaQuery()
-                .eq(Resume::getResumeId, currentUser.getResumeId()).one();
+                .eq(Resume::getResumeId, currentUser.getResumeId())
+                .eq(Resume::getUserId, currentUser.getId()).one();
         if (resume == null) {
             return Result.success(null);
         }
@@ -294,7 +326,8 @@ public class ResumeController {
     public void file(HttpServletRequest request, HttpServletResponse response) throws IOException {
         User currentUser = userService.getLoginUser(request);
         Resume resume = currentUser.getResumeId() == null ? null : resumeService.lambdaQuery()
-                .eq(Resume::getResumeId, currentUser.getResumeId()).one();
+                .eq(Resume::getResumeId, currentUser.getResumeId())
+                .eq(Resume::getUserId, currentUser.getId()).one();
         Path path = resume == null ? null : resumeFileStorage.load(resume.getStoredFileName());
         if (path == null) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);

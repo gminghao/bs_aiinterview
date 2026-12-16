@@ -13,7 +13,13 @@
       <el-skeleton v-if="loading && !page" :rows="3" animated />
       <div v-else-if="page?.records?.length">
         <el-table :data="page.records" style="width: 100%">
-          <el-table-column prop="questionContent" label="题目" min-width="260" />
+          <el-table-column label="题目" min-width="260">
+            <template #default="{ row }">
+              <div>{{ row.questionContent }}</div>
+              <el-tag v-if="row.source === 'PRACTICE'" size="small" type="warning" class="mt-2">练习</el-tag>
+              <div v-if="missedText(row)" class="muted">缺失要点：{{ missedText(row) }}</div>
+            </template>
+          </el-table-column>
           <el-table-column prop="userAnswer" label="我的答案" min-width="200">
             <template #default="{ row }">{{ row.userAnswer || '（未作答）' }}</template>
           </el-table-column>
@@ -62,6 +68,10 @@ const addInput = ref('')
 const adding = ref(false)
 const loading = ref(true)
 
+function missedText(row: MistakeBook) {
+  if (!row.missedPoints) return ''
+  try { return (JSON.parse(row.missedPoints) as string[]).join('；') } catch { return row.missedPoints }
+}
 async function load(pageNum = 1) {
   loading.value = true
   try { page.value = await mistakesApi.list(pageNum, 10) }

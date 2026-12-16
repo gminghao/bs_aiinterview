@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 @Data
 public class ResumeVo {
+    private Long id;
     @TableField("professional_knowledge")
     private String professionalKnowledge;
 
