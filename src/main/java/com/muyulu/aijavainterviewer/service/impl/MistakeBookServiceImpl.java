@@ -60,7 +60,7 @@ public class MistakeBookServiceImpl implements MistakeBookService {
     @Override
     public void deleteQuestion(Long userId, Long mistakeBookId) {
         LambdaQueryWrapper<MistakeBook> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(MistakeBook::getId, mistakeBookId);
+        queryWrapper.eq(MistakeBook::getId, mistakeBookId).eq(MistakeBook::getUserId, userId);
         
         int rows = mistakeBookMapper.delete(queryWrapper);
         if (rows > 0) {
@@ -72,6 +72,8 @@ public class MistakeBookServiceImpl implements MistakeBookService {
 
     @Override
     public Page<MistakeBook> listQuestions(Long userId, int pageNum, int pageSize) {
+        pageNum = Math.max(1, pageNum);
+        pageSize = Math.min(100, Math.max(1, pageSize)); // 分页上限 100，防一次拉全表
         Page<MistakeBook> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<MistakeBook> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(MistakeBook::getUserId, userId)

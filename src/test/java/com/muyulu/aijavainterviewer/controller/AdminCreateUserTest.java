@@ -41,22 +41,23 @@ class AdminCreateUserTest {
     @Test
     void validateRejectsBlankAndShortPassword() {
         assertThrows(ResumeException.class, () -> AdminController.validateNewUser(
-                Map.of("username", " ", "userAccount", "a", "password", "123456")));
+                Map.of("username", " ", "userAccount", "a", "password", "12345678")));
         assertThrows(ResumeException.class, () -> AdminController.validateNewUser(
                 Map.of("username", "n", "userAccount", "a", "password", "123")));
         var in = AdminController.validateNewUser(
-                Map.of("username", " n ", "userAccount", " a ", "password", "123456", "role", "ADMIN"));
+                Map.of("username", " n ", "userAccount", " a ", "password", "12345678", "role", "ADMIN"));
         assertEquals("n", in.get("username"));
         assertEquals("ADMIN", in.get("role"));
-        assertEquals("USER", AdminController.validateNewUser(
-                Map.of("username", "n", "userAccount", "a", "password", "123456", "role", "X")).get("role"));
+        // role 严格白名单：非法值报错，不再静默降级 USER
+        assertThrows(ResumeException.class, () -> AdminController.validateNewUser(
+                Map.of("username", "n", "userAccount", "a", "password", "12345678", "role", "X")));
     }
 
     @Test
     void nonAdminCannotCreate() {
         AdminController c = controller(user("USER"));
         ResumeException e = assertThrows(ResumeException.class, () -> c.createUser(
-                Map.of("username", "n", "userAccount", "a", "password", "123456"), null));
+                Map.of("username", "n", "userAccount", "a", "password", "12345678"), null));
         assertEquals(40301, e.getCode());
         verify(userService, never()).save(any());
     }
@@ -66,7 +67,7 @@ class AdminCreateUserTest {
         AdminController c = controller(user("ADMIN"));
         when(jdbcTemplate.queryForObject(contains("useraccount"), eq(Long.class), eq("dup"))).thenReturn(1L);
         ResumeException e = assertThrows(ResumeException.class, () -> c.createUser(
-                Map.of("username", "n", "userAccount", "dup", "password", "123456"), null));
+                Map.of("username", "n", "userAccount", "dup", "password", "12345678"), null));
         assertTrue(e.getMessage().contains("账号已存在"));
         verify(userService, never()).save(any());
     }

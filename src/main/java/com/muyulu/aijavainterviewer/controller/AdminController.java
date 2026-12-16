@@ -9,7 +9,9 @@ import com.muyulu.aijavainterviewer.mapper.InterviewReportMapper;
 import com.muyulu.aijavainterviewer.model.entity.User;
 import com.muyulu.aijavainterviewer.service.InterviewChatService;
 import com.muyulu.aijavainterviewer.service.PromptConfigService;
+import com.muyulu.aijavainterviewer.common.annotation.RateLimit;
 import com.muyulu.aijavainterviewer.service.RagService;
+import com.muyulu.aijavainterviewer.service.TokenLimitService;
 import com.muyulu.aijavainterviewer.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +32,7 @@ import java.util.Map;
  * 管理端接口（最小真实版）：所有数字来自真实表/真实探测，无示例数据。
  * token/费用/成功率等来自 ai_call_log 埋点，埋点上线前无历史，接口如实返回空/零并带起始时间。
  */
+@lombok.extern.slf4j.Slf4j
 @RestController
 @RequestMapping("/admin")
 public class AdminController {
@@ -41,6 +44,7 @@ public class AdminController {
     @Resource private PromptConfigService promptConfigService;
     @Resource private RagService ragService;
     @Resource private InterViewAssistant interViewAssistant;
+    @Resource private TokenLimitService tokenLimitService;
     @Autowired private StringRedisTemplate redisTemplate;
 
     @Value("${spring.ai.dashscope.api-key:}")
@@ -72,10 +76,16 @@ public class AdminController {
         return Result.success(m);
     }
 
-    /** 健康红绿灯：真实探测 DB/Redis/向量库/AI 配置，带耗时；不真调 AI 避免烧 token。 */
+    // AI 健康真调缓存：60 秒内复用上次结果防频繁刷新烧 token，force=true 强制真调。
+    private volatile Map<String, Object> aiHealthCache;
+    private volatile long aiHealthCacheAt;
+
+    /** 健康红绿灯：真实探测 DB/Redis/向量库/AI 接口（最小真实调用）/文件存储，带耗时。 */
     @GetMapping("/health") @RequireLogin
-    public Result<?> health(HttpServletRequest request) {
-        requireAdmin(request);
+    @RateLimit(name = "admin_health", capacity = 10, rate = 1, limitType = RateLimit.LimitType.USER, message = "健康检测过于频繁，请稍后再试")
+    public Result<?> health(HttpServletRequest request,
+                            @RequestParam(defaultValue = "false") boolean force) {
+        User admin = requireAdmin(request);
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(probe("数据库 PostgreSQL", () -> jdbcTemplate.queryForObject("select 1", Integer.class), 500));
         items.add(probe("Redis 缓存", () -> {
@@ -87,13 +97,7 @@ public class AdminController {
             if (n == null || n == 0) throw new IllegalStateException("向量库为空");
             return n + " 段";
         }, 1000));
-        Map<String, Object> ai = new LinkedHashMap<>();
-        ai.put("name", "AI 接口（通义千问）");
-        boolean configured = dashScopeApiKey != null && !dashScopeApiKey.isBlank() && !"change-me".equals(dashScopeApiKey);
-        ai.put("state", configured ? "正常" : "故障");
-        ai.put("detail", configured ? "密钥已配置（未真调）" : "密钥未配置");
-        ai.put("durationMs", null);
-        items.add(ai);
+        items.add(aiHealth(admin, force));
         items.add(probe("文件存储", () -> {
             java.nio.file.Path dir = java.nio.file.Paths.get(resumeStorageDir).toAbsolutePath().normalize();
             java.nio.file.Files.createDirectories(dir);
@@ -101,6 +105,48 @@ public class AdminController {
             return "简历原件与导出文件";
         }, 500));
         return Result.success(items);
+    }
+
+    /** AI 接口真调：最小 chat（只回复 ok），埋点 scene=health_check；60 秒缓存，force 绕过。 */
+    private Map<String, Object> aiHealth(User admin, boolean force) {
+        long now = System.currentTimeMillis();
+        Map<String, Object> cached = aiHealthCache;
+        if (!force && cached != null && now - aiHealthCacheAt < 60_000) {
+            Map<String, Object> copy = new LinkedHashMap<>(cached);
+            copy.put("cached", true);
+            return copy;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", "AI 接口（通义千问）");
+        boolean configured = dashScopeApiKey != null && !dashScopeApiKey.isBlank() && !"change-me".equals(dashScopeApiKey);
+        if (!configured) {
+            m.put("state", "故障");
+            m.put("detail", "密钥未配置");
+            m.put("durationMs", null);
+            return m;
+        }
+        long start = System.currentTimeMillis();
+        try {
+            String reply = java.util.concurrent.CompletableFuture
+                    .supplyAsync(() -> interViewAssistant.chatOnce("health_check", admin.getId(), "只回复ok", "ping"))
+                    .get(15, java.util.concurrent.TimeUnit.SECONDS);
+            long ms = System.currentTimeMillis() - start;
+            if (reply == null || reply.isBlank()) throw new IllegalStateException("AI 返回为空");
+            m.put("state", ms > 5000 ? "缓慢" : "正常");
+            m.put("durationMs", ms);
+            m.put("detail", "通义千问真实调用成功");
+        } catch (Exception e) {
+            Throwable cause = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+            m.put("state", "故障");
+            m.put("durationMs", System.currentTimeMillis() - start);
+            String msg = cause instanceof java.util.concurrent.TimeoutException
+                    ? "真实调用超时（15秒）"
+                    : (cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage());
+            m.put("detail", msg.length() > 200 ? msg.substring(0, 200) : msg);
+        }
+        aiHealthCache = m;
+        aiHealthCacheAt = System.currentTimeMillis();
+        return m;
     }
 
     private interface Probe { Object run() throws Exception; }
@@ -181,12 +227,31 @@ public class AdminController {
                             + "where a.created_time >= current_date group by u.username having count(*) > 200 order by calls desc"));
             m.put("since", jdbcTemplate.queryForObject("select min(created_time) from ai_call_log", Object.class));
             m.put("totalCalls", jdbcTemplate.queryForObject("select count(*) from ai_call_log", Long.class));
+            m.put("dailyTokenLimit", tokenLimitService.dailyLimit());
+            m.put("resumeAnalysisUnknownTokens", jdbcTemplate.queryForObject(
+                    "select count(*) from ai_call_log where scene='resume_analysis' and total_tokens is null and created_time >= current_date", Long.class));
         } catch (Exception e) {
             m.put("todayCalls", 0); m.put("todayTokens", 0); m.put("todayAvgMs", null);
             m.put("todaySuccessRate", null); m.put("byScene", List.of()); m.put("last7Days", List.of());
             m.put("since", null); m.put("totalCalls", 0);
         }
         return Result.success(m);
+    }
+
+    /** 全站每日 token 上限设置（0=不限），存 prompt_config，保存即生效。 */
+    @PutMapping("/token-limit") @RequireLogin
+    public Result<?> setTokenLimit(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
+        User me = requireAdmin(request);
+        Object v = body == null ? null : body.get("dailyLimit");
+        long limit;
+        try { limit = v instanceof Number ? ((Number) v).longValue() : Long.parseLong(String.valueOf(v)); }
+        catch (Exception e) { throw new ResumeException(40001, "每日上限需为非负整数（0 表示不限）"); }
+        if (limit < 0 || limit > 100_000_000L) throw new ResumeException(40001, "每日上限需在 0 到 1 亿之间");
+        promptConfigService.save(PromptConfigService.KEY_TOKEN_LIMIT, "{\"dailyLimit\":" + limit + "}", me.getUsername());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("dailyTokenLimit", limit);
+        m.put("todayTokens", tokenLimitService.todayTokens());
+        return Result.success(limit == 0 ? "已设为不限" : "每日上限已保存", m);
     }
 
     @GetMapping("/records") @RequireLogin
@@ -212,7 +277,7 @@ public class AdminController {
 
     /** 管理员创建用户：账号/昵称唯一，密码 BCrypt 存储，角色仅 USER/ADMIN。 */
     @PostMapping("/users") @RequireLogin
-    public Result<?> createUser(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    public Result<?> createUser(@RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
         requireAdmin(request);
         Map<String, String> in = validateNewUser(body);
         Long accountCount = jdbcTemplate.queryForObject(
@@ -227,7 +292,11 @@ public class AdminController {
         user.setPassword(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(in.get("password")));
         user.setRole(in.get("role"));
         user.setStatus("ENABLED");
-        userService.save(user);
+        try {
+            userService.save(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new ResumeException(40002, "账号或昵称已存在，请换一个");
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", user.getId());
         m.put("username", user.getUsername());
@@ -238,35 +307,46 @@ public class AdminController {
 
     static Map<String, String> validateNewUser(Map<String, String> body) {
         if (body == null) throw new ResumeException(40001, "请填写昵称、账号和初始密码");
-        String username = body.getOrDefault("username", "").trim();
-        String userAccount = body.getOrDefault("userAccount", "").trim();
-        String password = body.getOrDefault("password", "");
+        String username = body.get("username") == null ? "" : body.get("username").trim();
+        String userAccount = body.get("userAccount") == null ? "" : body.get("userAccount").trim();
+        String password = body.get("password") == null ? "" : body.get("password");
         if (username.isEmpty()) throw new ResumeException(40001, "请填写昵称");
         if (userAccount.isEmpty()) throw new ResumeException(40001, "请填写账号");
-        if (password.length() < 6) throw new ResumeException(40001, "初始密码至少 6 位");
+        if (password.length() < 8 || password.length() > 64
+                || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
+            throw new ResumeException(40001, "初始密码需为 8-64 位（UTF-8 不超过 72 字节）");
+        String role = body.get("role") == null || body.get("role").isBlank() ? "USER" : body.get("role").trim();
+        if (!"USER".equals(role) && !"ADMIN".equals(role))
+            throw new ResumeException(40001, "角色只能是 USER 或 ADMIN");
         Map<String, String> in = new LinkedHashMap<>();
         in.put("username", username);
         in.put("userAccount", userAccount);
         in.put("password", password);
-        in.put("role", "ADMIN".equals(body.get("role")) ? "ADMIN" : "USER");
+        in.put("role", role);
         return in;
     }
 
     @PatchMapping("/users/{id}/role") @RequireLogin
-    public Result<?> setRole(@PathVariable Long id, @RequestBody Map<String,String> body, HttpServletRequest request) {
+    public Result<?> setRole(@PathVariable Long id, @RequestBody(required = false) Map<String,String> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        String role = "ADMIN".equals(body.get("role")) ? "ADMIN" : "USER";
+        String role = body == null || body.get("role") == null ? "" : body.get("role").trim();
+        if (!"USER".equals(role) && !"ADMIN".equals(role))
+            throw new ResumeException(40001, "角色只能是 USER 或 ADMIN");
         if (me.getId().equals(id) && !"ADMIN".equals(role)) throw new ResumeException(40302, "不能取消自己的管理员权限");
-        jdbcTemplate.update("update users set role=? where id=?", role, id);
+        int n = jdbcTemplate.update("update users set role=?, token_version=coalesce(token_version,0)+1 where id=?", role, id);
+        if (n == 0) throw new ResumeException(40404, "用户不存在");
         return Result.success("已更新角色");
     }
 
     @PatchMapping("/users/{id}/status") @RequireLogin
-    public Result<?> setStatus(@PathVariable Long id, @RequestBody Map<String,String> body, HttpServletRequest request) {
+    public Result<?> setStatus(@PathVariable Long id, @RequestBody(required = false) Map<String,String> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        String status = "DISABLED".equals(body.get("status")) ? "DISABLED" : "ENABLED";
+        String status = body == null || body.get("status") == null ? "" : body.get("status").trim();
+        if (!"ENABLED".equals(status) && !"DISABLED".equals(status))
+            throw new ResumeException(40001, "状态只能是 ENABLED 或 DISABLED");
         if (me.getId().equals(id) && "DISABLED".equals(status)) throw new ResumeException(40302, "不能禁用自己");
-        jdbcTemplate.update("update users set status=? where id=?", status, id);
+        int n = jdbcTemplate.update("update users set status=?, token_version=coalesce(token_version,0)+1 where id=?", status, id);
+        if (n == 0) throw new ResumeException(40404, "用户不存在");
         return Result.success("DISABLED".equals(status) ? "已禁用，该用户将无法登录" : "已启用");
     }
 
@@ -274,16 +354,24 @@ public class AdminController {
     public Result<?> deleteUser(@PathVariable Long id, HttpServletRequest request) {
         User me = requireAdmin(request);
         if (me.getId().equals(id)) throw new ResumeException(40302, "不能删除自己");
-        jdbcTemplate.update("delete from users where id=?", id);
+        int n = jdbcTemplate.update("delete from users where id=?", id);
+        if (n == 0) throw new ResumeException(40404, "用户不存在");
         return Result.success("已删除用户");
     }
 
     @PostMapping("/users/{id}/reset-password") @RequireLogin
     public Result<?> resetPassword(@PathVariable Long id, HttpServletRequest request) {
-        requireAdmin(request);
-        String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("12345678");
-        jdbcTemplate.update("update users set password=? where id=?", hash, id);
-        return Result.success("密码已重置为 12345678");
+        User admin = requireAdmin(request);
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+        java.security.SecureRandom rnd = new java.security.SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 12; i++) sb.append(alphabet.charAt(rnd.nextInt(alphabet.length())));
+        String newPassword = sb.toString();
+        String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(newPassword);
+        int n = jdbcTemplate.update("update users set password=?, token_version=coalesce(token_version,0)+1 where id=?", hash, id);
+        if (n == 0) throw new ResumeException(40404, "用户不存在");
+        log.warn("审计: 管理员 {} 重置用户 {} 密码, ip={}", admin.getId(), id, request.getRemoteAddr());
+        return Result.success("密码已重置，旧登录已失效", java.util.Map.of("newPassword", newPassword));
     }
 
     // ---------- 知识库管理 ----------
@@ -324,9 +412,10 @@ public class AdminController {
     }
 
     @PostMapping("/documents/search-test") @RequireLogin
-    public Result<?> searchTest(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    public Result<?> searchTest(@RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
         requireAdmin(request);
-        String query = body.getOrDefault("query", "").trim();
+        String query = body == null || body.get("query") == null ? "" : body.get("query").trim();
+        TokenLimitService.checkLength("测试问题", query, 500);
         if (query.isEmpty()) throw new ResumeException(40001, "请输入测试问题");
         return Result.success(ragService.searchTest(query, 5));
     }
@@ -339,10 +428,11 @@ public class AdminController {
     }
 
     @PutMapping("/prompts/{key}") @RequireLogin
-    public Result<?> savePrompt(@PathVariable String key, @RequestBody Map<String, String> body, HttpServletRequest request) {
+    public Result<?> savePrompt(@PathVariable String key, @RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        String content = body.getOrDefault("content", "");
+        String content = body == null || body.get("content") == null ? "" : body.get("content");
         if (content.isBlank()) throw new ResumeException(40001, "提示词不能为空");
+        TokenLimitService.checkLength("提示词", content, 5000);
         int version = promptConfigService.save(key, content, me.getUsername());
         return Result.success("已保存为 v" + version + "，下一场面试/下次分析生效", promptConfigService.detail(key));
     }
@@ -354,10 +444,12 @@ public class AdminController {
     }
 
     @PostMapping("/prompts/{key}/rollback") @RequireLogin
-    public Result<?> rollbackPrompt(@PathVariable String key, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+    public Result<?> rollbackPrompt(@PathVariable String key, @RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        Object vid = body.get("versionId");
-        long versionId = vid instanceof Number ? ((Number) vid).longValue() : Long.parseLong(String.valueOf(vid));
+        Object vid = body == null ? null : body.get("versionId");
+        long versionId;
+        try { versionId = vid instanceof Number ? ((Number) vid).longValue() : Long.parseLong(String.valueOf(vid)); }
+        catch (Exception e) { throw new ResumeException(40001, "versionId 不合法"); }
         int version = promptConfigService.rollback(key, versionId, me.getUsername());
         return Result.success("已回滚并保存为 v" + version, promptConfigService.detail(key));
     }
@@ -371,10 +463,12 @@ public class AdminController {
 
     /** 试跑一条：真调 AI 一次（限管理员），用当前编辑中的提示词生成一个示例问题。 */
     @PostMapping("/prompts/test") @RequireLogin
-    public Result<?> testPrompt(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    @RateLimit(name = "admin_prompt_test", capacity = 10, rate = 1, limitType = RateLimit.LimitType.USER, message = "试跑过于频繁，请稍后再试")
+    public Result<?> testPrompt(@RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        String content = body.getOrDefault("content", "").trim();
+        String content = body == null || body.get("content") == null ? "" : body.get("content").trim();
         if (content.isEmpty()) throw new ResumeException(40001, "提示词为空，无法试跑");
+        TokenLimitService.checkLength("提示词", content, 5000);
         String out = interViewAssistant.chatOnce("prompt_test", me.getId(), content,
                 "候选人简历摘要：Java 后端，项目里用过 Spring Boot、Redis、MySQL。请按你的面试官设定提出第一个问题，只输出问题。");
         return Result.success(out.trim());
@@ -388,9 +482,11 @@ public class AdminController {
     }
 
     @PutMapping("/prompt") @RequireLogin
-    public Result<?> saveExtraPrompt(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    public Result<?> saveExtraPrompt(@RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
         User me = requireAdmin(request);
-        promptConfigService.save(PromptConfigService.KEY_EXTRA, body.getOrDefault("content", ""), me.getUsername());
+        String content = body == null || body.get("content") == null ? "" : body.get("content");
+        TokenLimitService.checkLength("附加要求", content, 5000);
+        promptConfigService.save(PromptConfigService.KEY_EXTRA, content, me.getUsername());
         return Result.success("已保存，下一场面试生效");
     }
 }

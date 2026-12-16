@@ -20,6 +20,7 @@ export interface UserLoginVo {
 }
 
 export interface ResumeVo {
+  id?: number
   professionalKnowledge: string
   projectExperience: string
   internshipExperience: string
@@ -72,6 +73,11 @@ export interface MistakeBook {
   userId: number
   questionContent: string
   userAnswer: string
+  source?: string
+  practiceQuestionId?: number
+  missedPoints?: string
+  createdAt?: string
+  updatedAt?: string
   createTime?: string
   updateTime?: string
 }
@@ -100,4 +106,48 @@ export interface ResumeAnalysis {
   keywords?: string[]
   checks?: ResumeCheck[]
   scores?: { ruleScore: number; aiScore: number | null; overall: number }
+}
+
+export interface PracticeLastResult {
+  attemptId: number
+  correct: boolean
+  hitCount: number
+  totalPoints: number
+  inMistakeBook: boolean
+  missedPoints?: string[]
+}
+export interface PracticeQuestionItem {
+  id: number
+  seq: number
+  content: string
+  category: string
+  level: string
+  keywords: string
+  lastResult: PracticeLastResult | null
+}
+export interface PracticePool {
+  poolId: number
+  totalCount: number
+  questions: PracticeQuestionItem[]
+  categoryStats: Record<string, number>
+  practiced: number
+  correctCount: number
+  wrongCount: number
+  generatedAt: string
+}
+export interface PracticeJudgeResult {
+  attemptId: number
+  correct: boolean
+  hitCount: number
+  totalPoints: number
+  missedPoints: string[]
+}
+export interface PracticeAnalysis {
+  analysis: string
+  suggestedAnswer: string
+  missedPoints: string[]
+}
+export interface PracticeToMistakeBook {
+  mistakeBookId: number
+  alreadyExists: boolean
 }

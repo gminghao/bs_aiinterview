@@ -12,16 +12,21 @@
         <div class="card-actions" @click.stop>
           <el-button v-if="!r.isCurrent" size="small" type="primary" @click="onActivate(r)">设为当前</el-button>
           <el-button size="small" @click="onRename(r)">重命名</el-button>
-          <el-button size="small" type="danger" plain @click="onDelete(r)">删除</el-button>
+          <el-button size="small" type="danger" plain :loading="deletingId === r.id" :disabled="deletingId != null" @click="onDelete(r)">删除</el-button>
         </div>
       </div>
     </div>
     <div class="upload-block">
-      <el-upload :auto-upload="false" :on-change="onFileChange" :file-list="fileList" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1" :show-file-list="false">
+      <el-upload ref="uploadRef" :auto-upload="false" :on-change="onFileChange" :on-exceed="onFileExceed" :file-list="fileList" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.gif,.bmp" :limit="1" :show-file-list="false">
         <div class="upload-inner"><b>+ 上传新简历</b> <span class="muted">PDF / MD / TXT / 图片</span></div>
       </el-upload>
+      <div v-if="selectedFile" class="pending-file">
+        <span class="pending-name" :title="selectedFile.name">{{ selectedFile.name }}</span>
+        <span class="muted pending-size">{{ formatSize(selectedFile.size) }}</span>
+        <button type="button" class="pending-remove" :disabled="uploading" title="移除这个文件，重新选择" @click="clearSelectedFile">移除</button>
+      </div>
       <div v-if="selectedFile" class="upload-actions">
-        <span class="muted">{{ selectedFile.name }}</span>
+        <el-button :disabled="uploading" @click="clearSelectedFile">选错了，清空重选</el-button>
         <el-button type="primary" :loading="uploading" @click="onUpload">上传并解析</el-button>
       </div>
     </div>
@@ -103,15 +108,17 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage, type UploadFile } from 'element-plus'
+import { ElMessage, ElMessageBox, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
 import StatusBar from '@/components/StatusBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { resumeApi } from '@/api/resume'
 import { safeMarkdown } from '@/utils/safeMarkdown'
 import type { ResumeVo } from '@/types/backend'
 
+const uploadRef = ref<UploadInstance>()
 const fileList = ref<UploadFile[]>([])
 const selectedFile = ref<File | null>(null)
+const deletingId = ref<number | null>(null)
 const uploading = ref(false)
 const loading = ref(true)
 const resume = ref<ResumeVo | null>(null)
@@ -119,25 +126,121 @@ const previewUrl = ref('')
 const previewText = ref('')
 const activeTab = ref('advice')
 const mdContent = ref('')
+const mdResumeId = ref<number | null>(null)
+const mdLoadedFor = ref<number | null>(null)
+const mdSaved = ref('')
+const mdDirty = computed(() => mdLoadedFor.value != null && mdContent.value !== mdSaved.value)
 const resumeList = ref<any[]>([])
-async function loadList() { try { resumeList.value = await resumeApi.list() } catch { resumeList.value = [] } }
-async function reloadCurrent() { resume.value = await resumeApi.current(); await loadPreview(); await loadMd(); await loadList(); await loadList() }
-async function onActivate(r: any) { if (r.isCurrent) return; await resumeApi.activate(r.id); await reloadCurrent(); ElMessage.success('已切换当前简历') }
-async function onDelete(r: any) { try { await resumeApi.remove(r.id); await reloadCurrent(); ElMessage.success('已删除') } catch (e) { ElMessage.error(e instanceof Error ? e.message : '删除失败') } }
-async function onRename(r: any) { const t = window.prompt('简历名称', r.title || ''); if (!t) return; await resumeApi.rename(r.id, t); await loadList() }
+// 竞态守卫序号：旧响应（列表/重载/MD/预览/改写）不得覆盖新状态
+let listSeq = 0, reloadSeq = 0, mdSeq = 0, previewSeq = 0, rewriteSeq = 0, opSeq = 0
+async function loadList() {
+  const my = ++listSeq
+  try { const rows = await resumeApi.list(); if (my === listSeq) resumeList.value = rows }
+  catch { if (my === listSeq) resumeList.value = [] }
+}
+function currentResumeId() { return resumeList.value.find((r: any) => r.isCurrent)?.id ?? resume.value?.id ?? null }
+async function reloadCurrent() {
+  const my = ++reloadSeq
+  await loadList(); if (my !== reloadSeq) return
+  const cur = await resumeApi.current(); if (my !== reloadSeq) return
+  resume.value = cur
+  await loadPreview(); if (my !== reloadSeq) return
+  await loadMd()
+}
+/** 未保存守卫：有未保存 MD 时先确认，取消返回 false。 */
+async function confirmDiscardIfDirty(action: string) {
+  if (!mdDirty.value) return true
+  try {
+    await ElMessageBox.confirm(`MD 编辑有未保存内容，${action}会丢失，确定继续吗？`, '未保存', { confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning' })
+    return true
+  } catch { return false }
+}
+async function onActivate(r: any) {
+  if (r.isCurrent) return
+  if (!(await confirmDiscardIfDirty('切换简历'))) return
+  const my = ++opSeq
+  try {
+    await resumeApi.activate(r.id)
+  } catch (e) {
+    // 激活失败恢复：不清 MD、不动当前简历，只同步列表徽标并报错
+    ElMessage.error(e instanceof Error ? e.message : '切换失败，仍为原当前简历')
+    await loadList()
+    return
+  }
+  if (my !== opSeq) return
+  mdContent.value = ''; mdSaved.value = ''; mdLoadedFor.value = null // 激活成功后再清旧内容防串份
+  await reloadCurrent(); ElMessage.success('已切换当前简历')
+}
+async function onDelete(r: any) {
+  const name = r.title || r.originalFilename || '这份简历'
+  const others = resumeList.value.length - 1
+  const tip = r.isCurrent && others > 0
+    ? '这是当前简历，删除后会自动切换到最近一份。'
+    : others === 0
+      ? '这是最后一份简历，删除后将没有简历，可以重新上传。'
+      : '删除后不可恢复。'
+  try {
+    await ElMessageBox.confirm(`确定删除「${name}」吗？${tip}`, '删除简历', {
+      confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning',
+    })
+  } catch { return }
+  if (r.isCurrent && !(await confirmDiscardIfDirty('删除当前简历'))) return
+  deletingId.value = r.id
+  const my = ++opSeq
+  try {
+    await resumeApi.remove(r.id)
+    if (my !== opSeq) return
+    if (r.isCurrent) { mdContent.value = ''; mdSaved.value = ''; mdLoadedFor.value = null }
+    await reloadCurrent()
+    ElMessage.success(resumeList.value.length ? '已删除' : '已删除，可重新上传简历')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '删除失败')
+  } finally { deletingId.value = null }
+}
+async function onRename(r: any) { const t = window.prompt('简历名称', r.title || ''); if (!t) return; try { await resumeApi.rename(r.id, t); await loadList() } catch (e) { ElMessage.error(e instanceof Error ? e.message : '重命名失败') } }
 const mdSaving = ref(false)
 const rewriting = ref(false)
-async function loadMd() { try { mdContent.value = (await resumeApi.markdown()) || '' } catch { /* ignore */ } }
+async function loadMd() {
+  const my = ++mdSeq
+  if (!resumeList.value.length) await loadList() // 先有列表再定当前 id，防 mdLoadedFor 为空/旧 id
+  if (my !== mdSeq) return
+  const forId = currentResumeId()
+  if (forId !== mdLoadedFor.value) { mdContent.value = ''; mdSaved.value = ''; mdLoadedFor.value = null }
+  try {
+    const md = (await resumeApi.markdown()) || ''
+    if (my !== mdSeq || currentResumeId() !== forId) return // 期间已切换/新加载，旧响应丢弃
+    mdContent.value = md; mdSaved.value = md; mdLoadedFor.value = forId; mdResumeId.value = forId
+  } catch { if (my === mdSeq) ElMessage.warning('简历内容加载失败，已清空编辑区避免串份，请刷新重试') }
+}
 async function onSaveMd() {
+  if (mdSaving.value) return
+  const forId = mdLoadedFor.value
+  if (forId == null || forId !== currentResumeId()) { ElMessage.warning('内容与当前简历不一致，请刷新后再保存'); return }
+  const snapshot = mdContent.value
   mdSaving.value = true
-  try { const a = await resumeApi.saveMarkdown(mdContent.value); if (a && resume.value) resume.value.analysis = a; await reloadCurrent(); ElMessage.success('已保存，评分已更新') }
-  catch (e) { ElMessage.error(e instanceof Error ? e.message : '保存失败') } finally { mdSaving.value = false }
+  try {
+    const a = await resumeApi.saveMarkdown(snapshot, forId)
+    if (mdLoadedFor.value !== forId || currentResumeId() !== forId) { ElMessage.info('已保存到原简历，当前简历已切换'); return }
+    mdSaved.value = snapshot // 保存期间的新编辑仍算未保存，不被误标已保存
+    if (a && resume.value) resume.value.analysis = a
+    if (mdContent.value === snapshot) await reloadCurrent(); else await loadList()
+    ElMessage.success('已保存，评分已更新')
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '保存失败') } finally { mdSaving.value = false }
 }
 async function onRewrite() {
-  if (!mdContent.value.trim()) return
+  if (!mdContent.value.trim() || rewriting.value) return
+  const forId = mdLoadedFor.value
+  const snapshot = mdContent.value
+  const my = ++rewriteSeq
   rewriting.value = true
-  try { mdContent.value = await resumeApi.rewrite(mdContent.value); ElMessage.success('改写完成，确认后保存') }
-  catch (e) { ElMessage.error(e instanceof Error ? e.message : '改写失败') } finally { rewriting.value = false }
+  try {
+    const out = await resumeApi.rewrite(snapshot)
+    if (my !== rewriteSeq || mdLoadedFor.value !== forId || currentResumeId() !== forId) {
+      ElMessage.info('改写已完成，但当前简历已切换，未覆盖编辑区'); return
+    }
+    if (mdContent.value !== snapshot) { ElMessage.warning('改写期间内容已修改，未覆盖你的新编辑'); return }
+    mdContent.value = out; ElMessage.success('改写完成，确认后保存')
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '改写失败') } finally { rewriting.value = false }
 }
 function onExportMd() {
   const blob = new Blob([mdContent.value], { type: 'text/markdown;charset=utf-8' })
@@ -171,25 +274,50 @@ function onFileChange(file: UploadFile) {
   selectedFile.value = (file.raw as File) ?? null
   fileList.value = [file]
 }
+function clearSelectedFile() {
+  selectedFile.value = null
+  fileList.value = []
+  uploadRef.value?.clearFiles()
+}
+function onFileExceed(files: File[]) {
+  // 已选一个时再选新文件，直接替换为新文件
+  const raw = files[0] as UploadRawFile
+  uploadRef.value?.clearFiles()
+  selectedFile.value = raw
+  fileList.value = [{ name: raw.name, raw } as UploadFile]
+  ElMessage.info('已替换为新选择的文件')
+}
 async function loadPreview() {
+  const my = ++previewSeq
+  const forId = resume.value?.id ?? null
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = ''
   previewText.value = ''
   if (!resume.value?.hasFile) return
   try {
     const blob = await resumeApi.fileBlob()
-    if (previewType.value === 'text') previewText.value = await blob.text()
-    else previewUrl.value = URL.createObjectURL(blob)
+    if (my !== previewSeq || (resume.value?.id ?? null) !== forId) return // 已切换，旧预览丢弃
+    if (previewType.value === 'text') {
+      const text = await blob.text()
+      if (my !== previewSeq || (resume.value?.id ?? null) !== forId) return
+      previewText.value = text
+    } else previewUrl.value = URL.createObjectURL(blob)
   } catch {
-    ElMessage.warning('原文件预览加载失败，可尝试重新上传')
+    if (my === previewSeq) ElMessage.warning('原文件预览加载失败，可尝试重新上传')
   }
 }
 async function onUpload() {
-  if (!selectedFile.value) return
+  if (!selectedFile.value || uploading.value) return
+  if (!(await confirmDiscardIfDirty('上传新简历并切换'))) return
   uploading.value = true
+  const my = ++opSeq
   try {
-    resume.value = await resumeApi.create(selectedFile.value)
-    await loadPreview(); await loadMd(); await loadList()
+    const created = await resumeApi.create(selectedFile.value)
+    clearSelectedFile()
+    if (my !== opSeq) return
+    resume.value = created
+    mdContent.value = ''; mdSaved.value = ''; mdLoadedFor.value = null
+    await loadList(); await loadPreview(); await loadMd() // 先刷新列表（新简历为当前）再加载 MD，首次保存 id 一致
     ElMessage.success('简历上传并解析成功')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '上传失败')
@@ -198,19 +326,20 @@ async function onUpload() {
   }
 }
 async function onDownload() {
+  const filename = resume.value?.originalFilename || 'resume'
   const blob = await resumeApi.fileBlob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = resume.value?.originalFilename || 'resume'
+  a.download = filename
   a.click()
   URL.revokeObjectURL(url)
 }
 onMounted(async () => {
-  void loadMd(); void loadList()
   try {
+    await loadList()
     resume.value = await resumeApi.current()
-    await loadPreview()
+    await loadPreview(); await loadMd()
   } catch { /* 忽略，页面仍可上传 */ } finally {
     loading.value = false
   }
@@ -248,4 +377,10 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 @media(max-width:640px){.resume-cards{grid-template-columns:1fr 1fr}}
 .upload-block{background:#F5F3EF;border:1.5px dashed #C9C2B4;border-radius:14px;padding:18px;text-align:center;margin-bottom:16px}
 .upload-inner{cursor:pointer;font-size:15px}.upload-actions{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:12px;flex-wrap:wrap}
+.pending-file{display:flex;gap:8px;justify-content:center;align-items:center;margin:12px auto 0;max-width:560px;background:#fff;border:1px solid #E7E3DA;border-radius:10px;padding:8px 12px}
+.pending-name{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pending-size{font-size:12px;flex:none}
+.pending-remove{flex:none;border:1px solid #F3C2C5;background:#fff;color:#B4232A;border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+.pending-remove:hover:not(:disabled){background:#FDEBEC}
+.pending-remove:disabled{opacity:.5;cursor:not-allowed}
 </style>

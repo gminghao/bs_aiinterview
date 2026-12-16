@@ -32,6 +32,13 @@ public class GlobalExceptionHandler {
         return Result.badRequest("文件过大，请上传 10MB 以内的简历文件");
     }
 
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<?> handleUnreadableBody(org.springframework.http.converter.HttpMessageNotReadableException e) {
+        log.warn("请求体不可读: {}", e.getMessage());
+        return Result.badRequest("请求参数格式不正确");
+    }
+
     @ExceptionHandler(BusinessException.class)
     public Result<?> handleBusinessException(BusinessException e) {
         // 限流异常特殊处理

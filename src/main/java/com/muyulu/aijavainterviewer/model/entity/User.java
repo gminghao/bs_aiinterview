@@ -30,6 +30,9 @@ public class User {
     @TableField("status")
     private String status;
 
+    @TableField("token_version")
+    private Integer tokenVersion;
+
     @TableField("resume_id")
     private String resumeId;
 }

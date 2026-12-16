@@ -18,12 +18,12 @@ public @interface RateLimit {
     String name() default "";
 
     /**
-     * 令牌桶容量（最大令牌数）
+     * 窗口内最大次数
      */
     long capacity() default 10;
 
     /**
-     * 速率：每秒生成的令牌数
+     * 窗口分钟数
      */
     long rate() default 5;
 

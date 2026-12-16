@@ -12,7 +12,7 @@ spring:
     driver-class-name: org.postgresql.Driver
     url: jdbc:postgresql://localhost:5432/aiinterview
     username: postgres
-    password: ${DB_PASSWORD:change-me}
+    password: ${DB_PASSWORD:}
   ai:
     vectorstore:
       pgvector:
@@ -60,7 +60,9 @@ rate-limit:
   ip:
     capacity: 30           # 单IP令牌桶容量
     rate: 10               # 单IP每秒生成令牌数
+# 默认只绑回环；容器内部署经 SERVER_ADDRESS=0.0.0.0 覆盖（宿主机端口仍只发布到 127.0.0.1）
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8123
   servlet:
     context-path: /api
@@ -84,7 +86,7 @@ knife4j:
 
 # JWT配置
 jwt:
-  secret: ${JWT_SECRET:change-me}
+  secret: ${JWT_SECRET:}
   expiration: 86400  # 24小时,单位:秒
 
 # RAG配置

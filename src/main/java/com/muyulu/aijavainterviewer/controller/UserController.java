@@ -1,5 +1,6 @@
 package com.muyulu.aijavainterviewer.controller;
 
+import com.muyulu.aijavainterviewer.common.annotation.RateLimit;
 import com.muyulu.aijavainterviewer.common.annotation.RequireLogin;
 import com.muyulu.aijavainterviewer.model.dto.UserDto;
 import com.muyulu.aijavainterviewer.model.dto.UserLoginDto;
@@ -20,6 +21,7 @@ public class UserController {
     private UserService userService;
 
     @PostMapping("/register")
+    @RateLimit(name = "user_register", capacity = 5, rate = 60, limitType = RateLimit.LimitType.IP, message = "注册过于频繁，请稍后再试")
     public Result<java.util.Map<String, Object>> register(@Valid @RequestBody UserDto request) {
         User user = userService.register(request);
         // 不直接返回 User 实体，避免把 BCrypt 密码哈希序列化给前端
@@ -31,6 +33,7 @@ public class UserController {
     }
 
     @PostMapping("/login")
+    @RateLimit(name = "user_login", capacity = 10, rate = 5, limitType = RateLimit.LimitType.IP, message = "登录尝试过于频繁，请 5 分钟后再试")
     public Result<UserLoginVo> login(@Valid @RequestBody UserLoginDto userDto, HttpServletRequest request) {
         UserLoginVo loginVo = userService.login(userDto, request);
         return Result.success("登录成功", loginVo);

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.muyulu.aijavainterviewer.common.Result;
 import com.muyulu.aijavainterviewer.common.annotation.RequireLogin;
 import com.muyulu.aijavainterviewer.model.dto.MistakeBookDto;
+import com.muyulu.aijavainterviewer.model.dto.TextBodyRequest;
 import com.muyulu.aijavainterviewer.model.entity.MistakeBook;
 import com.muyulu.aijavainterviewer.service.MistakeBookService;
 import jakarta.annotation.Resource;
@@ -28,7 +29,11 @@ public class MistakeBookController {
     @PostMapping("/add")
     @RequireLogin
     public Result<Void> addQuestion(@RequestAttribute("userId") Long userId,
-                                    @RequestParam String questionContent) {
+                                    @Valid @RequestBody TextBodyRequest body) {
+        String questionContent = body == null ? null : body.firstText();
+        if (questionContent == null || questionContent.isBlank())
+            throw new com.muyulu.aijavainterviewer.common.exception.BusinessException(400, "问题内容不能为空");
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("问题内容", questionContent, 5000);
         mistakeBookService.insertQuestion(userId, questionContent);
         return Result.success("添加错题成功", null);
     }
@@ -52,7 +57,8 @@ public class MistakeBookController {
             @RequestAttribute("userId") Long userId,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "10") int pageSize) {
-        Page<MistakeBook> page = mistakeBookService.listQuestions(userId, pageNum, pageSize);
+        Page<MistakeBook> page = mistakeBookService.listQuestions(userId,
+                Math.max(1, pageNum), Math.min(100, Math.max(1, pageSize)));
         return Result.success("获取成功", page);
     }
 
@@ -61,8 +67,10 @@ public class MistakeBookController {
      */
     @PostMapping("/add-answer")
     @RequireLogin
-    public Result<Void> addUserAnswer(@RequestAttribute("userId") Long userId, @Valid @RequestBody MistakeBookDto dto, String userAnswer) {
-        mistakeBookService.addUserAnswer(userId, userAnswer, dto.getMistakeBookId());
+    public Result<Void> addUserAnswer(@RequestAttribute("userId") Long userId, @Valid @RequestBody TextBodyRequest body) {
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("答案", body == null ? null : body.firstText(), 5000);
+        mistakeBookService.addUserAnswer(userId, body == null ? null : body.firstText(),
+                body == null ? null : body.mistakeBookId());
         return Result.success("添加答案成功", null);
     }
 }

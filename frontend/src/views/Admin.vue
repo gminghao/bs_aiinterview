@@ -46,6 +46,13 @@
                 <template v-else>昨日 0 · 今日新增</template>
               </div>
               <div class="stat-sub" v-else>埋点上线后统计，暂无数据</div>
+              <div class="stat-sub" style="display:flex;gap:6px;align-items:center;margin-top:6px">
+                <span>每日上限</span>
+                <input v-model.number="tokenLimitInput" type="number" min="0" style="width:110px;padding:3px 6px;border:1px solid #ddd;border-radius:6px" placeholder="0=不限" />
+                <button class="btn-o" :disabled="savingLimit" @click="saveTokenLimit">保存</button>
+                <span>{{ usage.dailyTokenLimit ? '当前 ' + fmtNum(usage.dailyTokenLimit) : '不限' }}</span>
+              </div>
+              <div class="stat-sub" v-if="usage.resumeAnalysisUnknownTokens">简历分析 {{ usage.resumeAnalysisUnknownTokens }} 次 token 未计入（模型未返回用量）</div>
             </div>
             <div class="stat">
               <div class="stat-top"><span>今日费用</span><span class="pill gray">预估</span></div>
@@ -80,8 +87,8 @@
                 <div class="health-desc">{{ healthDesc(h) }}</div>
               </div>
               <div class="health-ms">
-                <b>{{ h.durationMs != null ? h.durationMs + ' ms' : '未真调' }}</b>
-                <span>{{ h.durationMs != null ? '响应时间' : '健康检测未真调' }}</span>
+                <b>{{ h.durationMs != null ? h.durationMs + ' ms' : '-' }}</b>
+                <span>响应时间</span>
               </div>
             </div>
             <p v-if="!health.length" class="empty">健康检测加载中…</p>
@@ -183,7 +190,7 @@
               <p class="modal-sub">创建后该用户可用账号和初始密码登录。</p>
               <label class="form-label">昵称<input v-model="newUser.username" placeholder="如：张三" /></label>
               <label class="form-label">账号<input v-model="newUser.userAccount" placeholder="登录账号，唯一" autocomplete="off" /></label>
-              <label class="form-label">初始密码<input v-model="newUser.password" type="password" placeholder="至少 6 位" autocomplete="new-password" /></label>
+              <label class="form-label">初始密码<input v-model="newUser.password" type="password" placeholder="至少 8 位" autocomplete="new-password" /></label>
               <label class="form-label">角色
                 <select v-model="newUser.role">
                   <option value="USER">普通用户</option>
@@ -371,6 +378,9 @@ const stats = ref<any>({})
 const health = ref<any[]>([])
 const parseFailed = ref<any[]>([])
 const usage = ref<any>({ byScene: [], last7Days: [] })
+const tokenLimitInput = ref<number>(0)
+const savingLimit = ref(false)
+async function saveTokenLimit() { savingLimit.value = true; try { const r: any = await unwrap(http.put('/admin/token-limit', { dailyLimit: Number(tokenLimitInput.value) || 0 })); usage.value.dailyTokenLimit = r.dailyTokenLimit; ElMessage.success('每日上限已保存') } catch (e) { ElMessage.error(e instanceof Error ? e.message : '保存失败') } finally { savingLimit.value = false } }
 const records = ref<any[]>([])
 const users = ref<any[]>([])
 const docs = ref<any[]>([])
@@ -411,14 +421,11 @@ function fmtShort(n: any) {
 }
 function lampClass(state: string) { return state === '正常' ? 'green' : state === '缓慢' ? 'orange' : 'red' }
 function pillClass(state: string) { return lampClass(state) }
-function healthStateLabel(h: any) {
-  if (h.name?.startsWith('AI 接口') && h.durationMs == null) return h.state === '正常' ? '密钥已配置' : '密钥未配置'
-  return h.state
-}
+function healthStateLabel(h: any) { return h.state }
 function healthDesc(h: any) {
   const desc: any = { '数据库 PostgreSQL': '用户、简历、面试记录', 'Redis 缓存': '会话与限流计数',
     '向量库 pgvector': `知识库检索 · ${stats.value.documentCount ?? '-'} 篇文档`, '文件存储': '简历原件与导出文件' }
-  if (h.name?.startsWith('AI 接口')) return h.state === '正常' ? '密钥已配置（健康检测未真调）' : h.detail
+  if (h.name?.startsWith('AI 接口')) return (h.detail || '通义千问真实调用') + (h.cached ? ' · 60秒内缓存' : '')
   return desc[h.name] || h.detail || ''
 }
 function sceneShare(s: any) {
@@ -433,7 +440,7 @@ function usagePct(u: any) {
   return Math.min(100, Math.max(4, v / max * 100))
 }
 async function loadHealth() {
-  try { health.value = await unwrap(http.get('/admin/health')); ElMessage.success('检测完成') }
+  try { health.value = await unwrap(http.get('/admin/health', { params: { force: true } })); ElMessage.success('检测完成') }
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '检测失败') }
 }
 
@@ -495,9 +502,13 @@ const toggleStatus = (u: any) => {
     target === 'ENABLED' ? '已启用' : '已禁用',
     () => { u.status = target })
 }
-const resetPassword = (u: any) => confirmAction(
-  `重置 ${u.username} 的密码为 12345678？`,
-  () => unwrap(http.post(`/admin/users/${u.id}/reset-password`)), '密码已重置为 12345678')
+async function resetPassword(u: any) {
+  try {
+    await ElMessageBox.confirm(`重置 ${u.username} 的密码？将生成随机新密码，旧登录立即失效。`, '确认操作', { confirmButtonText: '确认重置', cancelButtonText: '取消', type: 'warning' })
+    const data: any = await unwrap(http.post(`/admin/users/${u.id}/reset-password`))
+    await ElMessageBox.alert(`新密码：${data.newPassword}\n请告知用户并提醒登录后妥善保管，此密码只显示一次。`, '密码已重置', { confirmButtonText: '知道了' })
+  } catch (e: any) { if (e !== 'cancel' && e !== 'close') ElMessage.error(e instanceof Error ? e.message : '操作失败') }
+}
 const showCreateUser = ref(false)
 const creatingUser = ref(false)
 const newUser = ref({ username: '', userAccount: '', password: '', role: 'USER' })
@@ -509,7 +520,7 @@ async function createUser() {
   const f = newUser.value
   if (!f.username.trim()) { ElMessage.warning('请填写昵称'); return }
   if (!f.userAccount.trim()) { ElMessage.warning('请填写账号'); return }
-  if (f.password.length < 6) { ElMessage.warning('初始密码至少 6 位'); return }
+  if (f.password.length < 8) { ElMessage.warning('初始密码至少 8 位'); return }
   creatingUser.value = true
   try {
     await unwrap(http.post('/admin/users', {
@@ -681,7 +692,7 @@ async function load() {
   if (s.status === 'fulfilled') stats.value = s.value ?? {}
   if (h.status === 'fulfilled') health.value = h.value ?? []
   if (t.status === 'fulfilled') parseFailed.value = t.value?.parseFailed ?? []
-  if (u.status === 'fulfilled') usage.value = u.value ?? { byScene: [], last7Days: [] }
+  if (u.status === 'fulfilled') { usage.value = u.value ?? { byScene: [], last7Days: [] }; tokenLimitInput.value = Number(usage.value.dailyTokenLimit) || 0 }
   if (r.status === 'fulfilled') records.value = r.value ?? []
   if (us.status === 'fulfilled') users.value = us.value ?? []
   if (d.status === 'fulfilled') { docs.value = d.value?.documents ?? []; totalChunks.value = d.value?.totalChunks ?? null }

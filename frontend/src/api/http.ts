@@ -11,19 +11,26 @@ export const http: AxiosInstance = axios.create({
 })
 
 http.interceptors.request.use((config) => {
-  const token = useAuthStore().token
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  const auth = useAuthStore()
+  ;(config as any).__sessionGen = auth.getSessionGen() // 捕获发起时代次，旧 401 不清新会话
+  if (!config.headers.Authorization) {
+    const token = auth.token
+    if (token) config.headers.Authorization = `Bearer ${token}`
+  }
   return config
 })
+
+let networkToastAt = 0
 
 http.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
-      useAuthStore().logout()
-      ElMessage.warning('登录已过期，请重新登录')
-    } else if (!err.response) {
-      ElMessage.error('网络异常：请确认后端已启动（http://localhost:8123）')
+    const bodyCode = err.response?.data?.code
+    if ((err.response?.status === 401 || bodyCode === 401) && !(err.config as any)?.skipAuthRedirect) {
+      useAuthStore().handleUnauthorized((err.config as any)?.__sessionGen)
+    } else if (!err.response && Date.now() - networkToastAt > 5000) {
+      networkToastAt = Date.now()
+      ElMessage.error('网络异常，请检查连接后重试')
     }
     return Promise.reject(err)
   }
@@ -39,7 +46,10 @@ export async function unwrap<T>(promise: Promise<AxiosResponse<unknown>>): Promi
   const res = await promise
   const body = res.data
   if (isResult<T>(body)) {
-    if (body.code !== 200) throw new Error(body.message || `请求失败（code=${body.code}）`)
+    if (body.code !== 200) {
+      if (body.code === 401) useAuthStore().handleUnauthorized((res.config as any)?.__sessionGen)
+      throw new Error(body.message || `请求失败（code=${body.code}）`)
+    }
     return body.data
   }
   return body as T

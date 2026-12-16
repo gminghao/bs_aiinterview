@@ -30,6 +30,8 @@ public class RagService {
 
     @Resource
     private AiCallLogService aiCallLogService;
+    @Resource
+    private TokenLimitService tokenLimitService;
 
     @Value("${rag.keyword-extraction.use-ai:true}")
     private boolean useAiExtraction;
@@ -238,6 +240,7 @@ public class RagService {
      * 优点：智能理解上下文，能识别新技术、框架别名等
      */
     private String extractKeywordsWithAI(String resumeContent) {
+        if (tokenLimitService != null) tokenLimitService.check("rag_keyword", null);
         // 限制输入长度，避免 token 过多
         String limitedContent = resumeContent.length() > maxInputLength 
                 ? resumeContent.substring(0, maxInputLength) 

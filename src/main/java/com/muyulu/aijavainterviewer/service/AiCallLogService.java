@@ -35,6 +35,22 @@ public class AiCallLogService {
         record(scene, userId, durationMs, success, error, null, null, null);
     }
 
+    /** 流式取消记账：success=false；已收到带 usage 的响应时一并记 token，避免取消逃逸额度统计。 */
+    public void recordCancelled(String scene, Long userId, long durationMs, ChatResponse response) {
+        Integer prompt = null, completion = null, total = null;
+        try {
+            if (response != null && response.getMetadata() != null
+                    && response.getMetadata().getUsage() != null) {
+                Usage usage = response.getMetadata().getUsage();
+                prompt = usage.getPromptTokens();
+                completion = usage.getCompletionTokens();
+                total = usage.getTotalTokens();
+            }
+        } catch (Exception ignored) {
+        }
+        record(scene, userId, durationMs, false, "客户端取消/流中断", prompt, completion, total);
+    }
+
     /** 从 ChatResponse 提取 usage 并记录（无 usage 时 token 留空，不编造）。 */
     public void recordResponse(String scene, Long userId, long durationMs, ChatResponse response) {
         Integer prompt = null, completion = null, total = null;

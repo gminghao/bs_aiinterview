@@ -8,6 +8,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Qualifier;
 import com.muyulu.aijavainterviewer.service.AiCallLogService;
 import com.muyulu.aijavainterviewer.service.PromptConfigService;
+import com.muyulu.aijavainterviewer.service.TokenLimitService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,8 @@ public class ResumeAgent {
     private PromptConfigService promptConfigService;
     @Resource
     private AiCallLogService aiCallLogService;
+    @Resource
+    private TokenLimitService tokenLimitService;
     private String analysisSchema = """
         {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -86,11 +89,20 @@ public class ResumeAgent {
     }
 
     public String analyzeResume(String resumeContent, Long userId) throws GraphRunnerException {
+        if (tokenLimitService != null) tokenLimitService.check("resume_analysis", userId);
+        String input = resumeContent == null ? "" : resumeContent;
+        if (input.length() > 30000) input = input.substring(0, 30000);
         long start = System.currentTimeMillis();
         try {
-            AssistantMessage call = buildAgent().call(resumeContent);
+            AssistantMessage call = buildAgent().call(input);
+            Integer total = null;
+            try {
+                Object u = call.getMetadata() == null ? null : call.getMetadata().get("usage");
+                if (u instanceof org.springframework.ai.chat.metadata.Usage usage) total = usage.getTotalTokens();
+                else if (u instanceof Number n) total = n.intValue();
+            } catch (Exception ignored) {}
             if (aiCallLogService != null) aiCallLogService.record(
-                    "resume_analysis", userId, System.currentTimeMillis() - start, true, null);
+                    "resume_analysis", userId, System.currentTimeMillis() - start, true, null, null, null, total);
             return call.getText();
         } catch (GraphRunnerException | RuntimeException e) {
             if (aiCallLogService != null) aiCallLogService.record(

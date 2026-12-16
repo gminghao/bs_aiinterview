@@ -18,7 +18,7 @@ export const resumeApi = {
   remove(id: number) { return unwrap<boolean>(http.delete(`/resume/${id}`)) },
   rename(id: number, title: string) { return unwrap<boolean>(http.patch(`/resume/${id}`, { title })) },
   markdown() { return unwrap<string | null>(http.get('/resume/markdown')) },
-  saveMarkdown(content: string) { return unwrap<any>(http.put('/resume/markdown', { content })) },
+  saveMarkdown(content: string, resumeId?: number) { return unwrap<any>(http.put('/resume/markdown', { content, resumeId })) },
   rewrite(text: string) { return unwrap<string>(http.post('/resume/rewrite', { text })) },
   async fileBlob(): Promise<Blob> {
     const res = await http.get('/resume/file', { responseType: 'blob' })

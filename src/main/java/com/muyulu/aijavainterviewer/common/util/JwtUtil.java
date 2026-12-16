@@ -35,10 +35,11 @@ public class JwtUtil {
      * @param username 用户名
      * @return JWT Token
      */
-    public String generateToken(Long userId, String username) {
+    public String generateToken(Long userId, String username, int tokenVersion) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", userId);
         claims.put("username", username);
+        claims.put("tv", tokenVersion);
         
         Date now = new Date();
         Date expirationDate = new Date(now.getTime() + expiration * 1000);
@@ -80,6 +81,11 @@ public class JwtUtil {
      * @param token JWT Token
      * @return 用户名
      */
+    public int getTokenVersionFromToken(String token) {
+        Object tv = parseToken(token).get("tv");
+        return tv == null ? -1 : Integer.parseInt(tv.toString()); // 无 tv 的旧 token 一律失效
+    }
+
     public String getUsernameFromToken(String token) {
         Claims claims = parseToken(token);
         return claims.get("username").toString();

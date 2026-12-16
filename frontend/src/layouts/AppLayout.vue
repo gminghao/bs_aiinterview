@@ -44,6 +44,11 @@
               <path d="M9 21h6" />
             </template>
 
+            <template v-else-if="item.icon === 'practice'">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </template>
+
             <template v-else-if="item.icon === 'review'">
               <path d="M20 12a8 8 0 1 1-2.3-5.6" />
               <path d="M20.5 3.5v4h-4" />
@@ -108,6 +113,11 @@
             <path d="M9 21h6" />
           </template>
 
+          <template v-else-if="item.icon === 'practice'">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </template>
+
           <template v-else-if="item.icon === 'review'">
             <path d="M20 12a8 8 0 1 1-2.3-5.6" />
             <path d="M20.5 3.5v4h-4" />
@@ -137,6 +147,7 @@ const navItems = computed(() => [
   { path: '/', label: '工作台', icon: 'dashboard' },
   { path: '/resume', label: '简历', icon: 'resume' },
   { path: '/interview', label: '模拟面试', icon: 'interview' },
+  { path: '/practice', label: '练习', icon: 'practice' },
   { path: '/topics', label: '复盘', icon: 'review' },
   ...(auth.role === 'ADMIN' ? [{ path: '/admin', label: '管理', icon: 'review' }] : [])
 ])

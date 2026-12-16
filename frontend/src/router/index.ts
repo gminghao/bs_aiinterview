@@ -13,6 +13,7 @@ const routes: RouteRecordRaw[] = [
       { path: '', name: 'dashboard', component: () => import('@/views/Dashboard.vue') },
       { path: 'resume', name: 'resume', component: () => import('@/views/Resume.vue') },
       { path: 'interview', name: 'interview', component: () => import('@/views/Interview.vue') },
+      { path: 'practice', name: 'practice', component: () => import('@/views/Practice.vue') },
       { path: 'topics', name: 'topics', component: () => import('@/views/Topics.vue') },
       { path: 'topics/stats', name: 'topics-stats', component: () => import('@/views/Stats.vue') },
       { path: 'mistakes', name: 'mistakes', component: () => import('@/views/Mistakes.vue') },
