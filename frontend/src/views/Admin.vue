@@ -440,7 +440,7 @@ function usagePct(u: any) {
   return Math.min(100, Math.max(4, v / max * 100))
 }
 async function loadHealth() {
-  try { health.value = await unwrap(http.get('/admin/health', { params: { force: true } })); ElMessage.success('检测完成') }
+  try { health.value = (await unwrap(http.get('/admin/health', { params: { force: true } }))) ?? []; ElMessage.success('检测完成') }
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '检测失败') }
 }
 
@@ -572,7 +572,7 @@ async function testSearch() {
   if (!searchQuery.value.trim()) { ElMessage.warning('先输入测试问题'); return }
   searching.value = true
   try {
-    searchResults.value = await unwrap(http.post('/admin/documents/search-test', { query: searchQuery.value.trim() }))
+    searchResults.value = (await unwrap(http.post('/admin/documents/search-test', { query: searchQuery.value.trim() }))) ?? []
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : '检索失败') }
   finally { searching.value = false }
 }
@@ -651,7 +651,7 @@ function versionText(v: any) {
   } catch { return v.content }
 }
 async function openHistory() {
-  try { versions.value = await unwrap(http.get(`/admin/prompts/${promptKey.value}/versions`)) }
+  try { versions.value = (await unwrap(http.get(`/admin/prompts/${promptKey.value}/versions`))) ?? [] }
   catch { versions.value = [] }
 }
 async function rollback(v: any) {

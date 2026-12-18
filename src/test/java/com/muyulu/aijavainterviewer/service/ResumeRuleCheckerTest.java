@@ -59,6 +59,10 @@ class ResumeRuleCheckerTest {
         var r = checker.check(FULL, "Java", "项目 降低30%", "");
         Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(r, Map.of("aiQualityScore", 80));
         assertTrue(analysis.containsKey("checks"));
+        // checks 必须序列化出字段（record 直接进 JSON 会变成 {}，前端渲染会崩）
+        String json = cn.hutool.json.JSONUtil.toJsonStr(analysis);
+        assertTrue(json.contains("\"status\":\"GREEN\""), json);
+        assertTrue(json.contains("\"code\":\"EMAIL\""), json);
         @SuppressWarnings("unchecked")
         Map<String, Object> scores = (Map<String, Object>) analysis.get("scores");
         assertEquals(80, scores.get("aiScore"));

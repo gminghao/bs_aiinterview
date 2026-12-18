@@ -53,7 +53,7 @@ async function open(id: number) {
   try { detail.value = await interviewApi.historyDetail(id) } catch (e) { ElMessage.error(e instanceof Error ? e.message : '加载失败') }
 }
 onMounted(async () => {
-  try { list.value = await interviewApi.history(); if (list.value.length) await open(list.value[0].chatId) }
+  try { list.value = (await interviewApi.history()) ?? []; if (list.value.length) await open(list.value[0].chatId) }
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '加载失败') }
   finally { loading.value = false }
 })

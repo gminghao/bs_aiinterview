@@ -81,7 +81,15 @@ public class ResumeRuleChecker {
     public static Map<String, Object> toAnalysisMap(Result result, Map<String, Object> aiAnalysis) {
         Map<String, Object> analysis = new LinkedHashMap<>();
         if (aiAnalysis != null) analysis.putAll(aiAnalysis);
-        analysis.put("checks", result.checks());
+        // Check 是 record，Hutool JSON 序列化不出 record 组件（会变成 {}），必须先转 Map
+        analysis.put("checks", result.checks().stream().map(c -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", c.code());
+            m.put("label", c.label());
+            m.put("status", c.status());
+            m.put("evidence", c.evidence());
+            return m;
+        }).toList());
         Integer aiScore = null;
         Object raw = analysis.get("aiQualityScore");
         if (raw instanceof Number n) aiScore = n.intValue();

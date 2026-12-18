@@ -70,10 +70,6 @@
       <router-view />
     </main>
 
-    <footer class="foot">
-      简历保存在服务端数据库，密钥由环境变量管理，不写入前端代码。
-    </footer>
-
     <nav class="mobile-nav" aria-label="移动端主导航">
       <button
         v-for="item in navItems"
@@ -284,15 +280,6 @@ async function onLogout() {
   min-width: 0;
 }
 
-.foot {
-  max-width: var(--lj-content-max);
-  margin: 0 auto;
-  width: 100%;
-  padding: 0 24px 28px;
-  font-size: 12.5px;
-  color: var(--lj-text-muted);
-}
-
 .mobile-nav {
   display: none;
 }
@@ -322,10 +309,6 @@ async function onLogout() {
 
   .content {
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
-  }
-
-  .foot {
-    padding: 0 16px 22px;
   }
 
   .mobile-nav {
