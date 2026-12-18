@@ -131,7 +131,7 @@ async function load() {
     if (mySeq !== refreshSeq) return
     pool.value = fresh
     if (pool.value) {
-      const firstUnpracticed = pool.value.questions.findIndex((q) => !q.lastResult)
+      const firstUnpracticed = (pool.value.questions ?? []).findIndex((q) => !q.lastResult)
       currentIndex.value = firstUnpracticed >= 0 ? firstUnpracticed : 0
     }
   } catch (e) {
@@ -197,8 +197,8 @@ async function onSubmit() {
     if (fresh) {
       const curId = current.value?.id
       pool.value = fresh
-      const idx = fresh.questions.findIndex((q) => q.id === curId)
-      currentIndex.value = idx >= 0 ? idx : Math.min(currentIndex.value, fresh.questions.length - 1)
+      const idx = (fresh.questions ?? []).findIndex((q) => q.id === curId)
+      currentIndex.value = idx >= 0 ? idx : Math.min(currentIndex.value, (fresh.questions ?? []).length - 1)
       // 刷新期间可能已切回原题：以 fresh 为准回填显示
       const cur = fresh.questions[currentIndex.value]
       if (cur?.id === qid) {

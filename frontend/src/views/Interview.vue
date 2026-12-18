@@ -93,7 +93,7 @@
           </div>
           <div v-if="pool.categoryStats" class="mt-3">
             <p class="muted">分类统计：{{ Object.entries(pool.categoryStats).map(([k, v]) => `${k} ${v}`).join('；') }}</p>
-            <p class="muted">难度统计：{{ Object.entries(pool.levelStats).map(([k, v]) => `${k} ${v}`).join('；') }}</p>
+            <p class="muted">难度统计：{{ Object.entries(pool.levelStats || {}).map(([k, v]) => `${k} ${v}`).join('；') }}</p>
           </div>
         </div>
         <div v-else class="card">

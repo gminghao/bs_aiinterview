@@ -41,6 +41,7 @@
         </p>
         <iframe v-if="previewType === 'pdf' && previewUrl" :src="previewUrl" class="preview-frame" title="简历预览" />
         <img v-else-if="previewType === 'image' && previewUrl" :src="previewUrl" class="preview-img" alt="简历预览" />
+        <div v-else-if="previewType === 'markdown' && previewMarkdown" class="preview-md" v-html="safeMarkdown(previewMarkdown)" />
         <pre v-else-if="previewType === 'text'" class="preview-text" v-html="highlightedText" />
         <EmptyState v-else title="原文件未保存" desc="这是旧数据，重新上传一次即可预览和下载原文件。" />
         <div class="mt-3">
@@ -77,8 +78,8 @@
                 <p v-if="sg.evidence" class="evidence">依据：{{ sg.evidence }}</p>
               </div>
               <h3>常规检查</h3>
-              <div v-for="c in resume.analysis.checks || []" :key="c.code" class="check-row">
-                <span :class="['dot', c.status.toLowerCase()]">{{ c.status === 'GREEN' ? '✓' : c.status === 'YELLOW' ? '!' : '×' }}</span>
+              <div v-for="(c, i) in validChecks" :key="c.code || i" class="check-row">
+                <span :class="['dot', (c.status || '').toLowerCase()]">{{ c.status === 'GREEN' ? '✓' : c.status === 'YELLOW' ? '!' : '×' }}</span>
                 <span><b>{{ c.label }}</b> · {{ c.evidence }}</span>
               </div>
             </template>
@@ -246,6 +247,8 @@ function onExportMd() {
   const blob = new Blob([mdContent.value], { type: 'text/markdown;charset=utf-8' })
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '简历.md'; a.click(); URL.revokeObjectURL(a.href)
 }
+// 防御：旧数据 checks 可能是空对象，过滤掉无 status 的条目，避免渲染崩溃带走整个建议区
+const validChecks = computed(() => (resume.value?.analysis?.checks || []).filter((c: any) => c && c.status && c.label))
 const highlightedText = computed(() => {
   const esc = previewText.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const kws = (resume.value?.analysis?.keywords || []).filter(Boolean)
@@ -258,12 +261,16 @@ const highlightedText = computed(() => {
   return out
 })
 
+// MD 预览内容：优先原文件文本（保留上传时的完整排版），无原文件时用已保存的 markdown_content
+const previewMarkdown = computed(() => previewText.value || mdSaved.value || '')
+
 const previewType = computed(() => {
-  if (!resume.value?.hasFile) return 'none'
-  const t = (resume.value.fileType || '').toLowerCase()
+  const t = (resume.value?.fileType || resume.value?.originalFilename?.split('.').pop() || '').toLowerCase()
+  if (!resume.value?.hasFile) return mdSaved.value.trim() ? 'markdown' : 'none'
   if (t === 'pdf') return 'pdf'
   if (['png', 'jpg', 'jpeg', 'gif', 'bmp'].includes(t)) return 'image'
-  if (['md', 'markdown', 'txt'].includes(t)) return 'text'
+  if (['md', 'markdown'].includes(t)) return 'markdown'
+  if (t === 'txt') return 'text'
   return 'none'
 })
 
@@ -297,7 +304,7 @@ async function loadPreview() {
   try {
     const blob = await resumeApi.fileBlob()
     if (my !== previewSeq || (resume.value?.id ?? null) !== forId) return // 已切换，旧预览丢弃
-    if (previewType.value === 'text') {
+    if (previewType.value === 'text' || previewType.value === 'markdown') {
       const text = await blob.text()
       if (my !== previewSeq || (resume.value?.id ?? null) !== forId) return
       previewText.value = text
@@ -354,6 +361,12 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .preview-frame { width: 100%; height: 560px; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; background: #fff; }
 .preview-img { width: 100%; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; }
 .preview-text { white-space: pre-wrap; word-break: break-word; background: #f5f3ef; border-radius: 12px; padding: 16px; max-height: 560px; overflow: auto; font-size: 13.5px; line-height: 1.75; }
+.preview-md { background: #fff; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; padding: 20px 22px; max-height: 560px; overflow: auto; font-size: 14px; line-height: 1.8; word-break: break-word; }
+.preview-md :deep(.md-h) { display: block; margin: 18px 0 8px; font-size: 17px; font-weight: 700; color: #141414; }
+.preview-md :deep(.md-h:first-child) { margin-top: 0; font-size: 22px; }
+.preview-md :deep(.md-list) { margin: 6px 0 10px 20px; padding: 0; }
+.preview-md :deep(.md-list li) { margin: 3px 0; }
+.preview-md :deep(code) { background: #f5f3ef; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
 .ml-2 { margin-left: 8px; }
 .md-preview { border:1px solid var(--lj-border); border-radius:12px; padding:14px; margin-top:8px; line-height:1.7; }
 .preview-text :deep(mark.kw) { background: #fff0dc; color: #a65300; border-radius: 4px; padding: 0 3px; }

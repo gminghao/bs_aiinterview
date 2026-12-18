@@ -132,6 +132,23 @@ public class ResumeController {
     }
     private static String nullToEmpty(String s) { return s == null ? "" : s; }
 
+    /** 规则检查用最佳文本：已保存 MD > MD/TXT 原文件 > 提取三字段。 */
+    private String bestResumeText(Resume r) {
+        if (r.getMarkdownContent() != null && !r.getMarkdownContent().isBlank()) {
+            return r.getMarkdownContent();
+        }
+        String type = r.getFileType() == null ? "" : r.getFileType().toLowerCase();
+        if (type.equals("md") || type.equals("markdown") || type.equals("txt")) {
+            Path p = resumeFileStorage.load(r.getStoredFileName());
+            if (p != null) {
+                try { return java.nio.file.Files.readString(p); } catch (Exception ignored) { }
+            }
+        }
+        return nullToEmpty(r.getProfessionalKnowledge()) + "\n"
+                + nullToEmpty(r.getProjectExperience()) + "\n"
+                + nullToEmpty(r.getInternshipExperience());
+    }
+
     @GetMapping("/markdown")
     @RequireLogin
     public Result<String> markdown(HttpServletRequest request) {
@@ -289,25 +306,26 @@ public class ResumeController {
         ResumeVo vo = new ResumeVo();
         BeanUtils.copyProperties(resume, vo);
         vo.setHasFile(resumeFileStorage.load(resume.getStoredFileName()) != null);
-        if (resume.getAnalysisJson() == null || resume.getAnalysisJson().isBlank()
-                || !resume.getAnalysisJson().contains("\"scores\"")) {
-            // 老简历无动态分析：按已存三字段补算规则评分并存库，避免评价面板空白
-            try {
-                String text = nullToEmpty(resume.getProfessionalKnowledge()) + "\n"
-                        + nullToEmpty(resume.getProjectExperience()) + "\n"
-                        + nullToEmpty(resume.getInternshipExperience());
-                ResumeRuleChecker.Result rule = resumeRuleChecker.check(text,
-                        resume.getProfessionalKnowledge(), resume.getProjectExperience(),
-                        resume.getInternshipExperience());
-                Map<String, Object> ai = null;
-                if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
-                    ai = JSONUtil.parseObj(resume.getAnalysisJson());
-                }
-                Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, ai);
-                resume.setAnalysisJson(JSONUtil.toJsonStr(analysis));
+        // checks 是确定性规则结果：每次按最佳文本重算（修旧数据 {} 坑与口径偏差），评分/建议保留原值不跳变
+        try {
+            String text = bestResumeText(resume);
+            ResumeRuleChecker.Result rule = resumeRuleChecker.check(text,
+                    resume.getProfessionalKnowledge(), resume.getProjectExperience(),
+                    resume.getInternshipExperience());
+            Map<String, Object> ai = null;
+            if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
+                ai = JSONUtil.parseObj(resume.getAnalysisJson());
+            }
+            Map<String, Object> analysis = ResumeRuleChecker.toAnalysisMap(rule, ai);
+            if (ai != null && ai.get("scores") != null) {
+                analysis.put("scores", ai.get("scores"));
+            }
+            String json = JSONUtil.toJsonStr(analysis);
+            if (!json.equals(resume.getAnalysisJson())) {
+                resume.setAnalysisJson(json);
                 resumeService.updateById(resume);
-            } catch (Exception e) { log.warn("补算简历分析失败: {}", e.getMessage()); }
-        }
+            }
+        } catch (Exception e) { log.warn("补算简历分析失败: {}", e.getMessage()); }
         if (resume.getAnalysisJson() != null && !resume.getAnalysisJson().isBlank()) {
             try {
                 vo.setAnalysis(JSONUtil.parseObj(resume.getAnalysisJson()));

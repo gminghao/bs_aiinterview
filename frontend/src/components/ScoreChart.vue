@@ -20,7 +20,7 @@ import { interviewApi } from '@/api/interview'
 const points = ref<{ score: number }[]>([])
 onMounted(async () => {
   try {
-    const hist = await interviewApi.history()
+    const hist = (await interviewApi.history()) ?? []
     points.value = hist.filter((h: any) => h.overallScore != null)
       .slice(0, 8).reverse().map((h: any) => ({ score: Number(h.overallScore) }))
   } catch { points.value = [] }
