@@ -39,11 +39,20 @@
           <span v-if="resume.fileSize"> · {{ formatSize(resume.fileSize) }}</span>
           <el-tag v-if="resume.parseStatus === 'SUCCESS'" type="success" size="small" class="ml-2">解析成功</el-tag>
         </p>
-        <iframe v-if="previewType === 'pdf' && previewUrl" :src="previewUrl" class="preview-frame" title="简历预览" />
-        <img v-else-if="previewType === 'image' && previewUrl" :src="previewUrl" class="preview-img" alt="简历预览" />
-        <div v-else-if="previewType === 'markdown' && previewMarkdown" class="preview-md" v-html="safeMarkdown(previewMarkdown)" />
-        <pre v-else-if="previewType === 'text'" class="preview-text" v-html="highlightedText" />
-        <EmptyState v-else title="原文件未保存" desc="这是旧数据，重新上传一次即可预览和下载原文件。" />
+        <div class="preview-switch">
+          <el-radio-group v-model="previewMode" size="small">
+            <el-radio-button value="template">模板预览</el-radio-button>
+            <el-radio-button value="original">原文件</el-radio-button>
+          </el-radio-group>
+        </div>
+        <ResumeTemplatePreview v-if="previewMode === 'template'" :resume="resume" :markdown="previewMarkdown" />
+        <template v-else>
+          <iframe v-if="previewType === 'pdf' && previewUrl" :src="previewUrl" class="preview-frame" title="简历预览" />
+          <img v-else-if="previewType === 'image' && previewUrl" :src="previewUrl" class="preview-img" alt="简历预览" />
+          <div v-else-if="previewType === 'markdown' && previewMarkdown" class="preview-md" v-html="safeMarkdown(previewMarkdown)" />
+          <pre v-else-if="previewType === 'text'" class="preview-text" v-html="highlightedText" />
+          <EmptyState v-else title="原文件未保存" desc="这是旧数据，重新上传一次即可预览和下载原文件。" />
+        </template>
         <div class="mt-3">
           <el-button v-if="resume.hasFile" @click="onDownload">下载原文件</el-button>
           <el-button type="primary" @click="$router.push('/interview')">去生成题库并面试</el-button>
@@ -85,9 +94,9 @@
             </template>
             <EmptyState v-else title="还没有动态分析" desc="重新上传一次简历，即可生成评分、优化建议和常规检查。" />
           </el-tab-pane>
-          <el-tab-pane label="专业知识" name="knowledge"><p class="pre-wrap">{{ resume.professionalKnowledge || '（未提取到）' }}</p></el-tab-pane>
-          <el-tab-pane label="项目经历" name="project"><p class="pre-wrap">{{ resume.projectExperience || '（未提取到）' }}</p></el-tab-pane>
-          <el-tab-pane label="实习经历" name="internship"><p class="pre-wrap">{{ resume.internshipExperience || '（未提取到）' }}</p></el-tab-pane>
+          <el-tab-pane label="专业知识" name="knowledge"><ResumeSkills :text="resume.professionalKnowledge" :keywords="resume.analysis?.keywords" /></el-tab-pane>
+          <el-tab-pane label="项目经历" name="project"><ResumeProjects :text="resume.projectExperience" :keywords="resume.analysis?.keywords" /></el-tab-pane>
+          <el-tab-pane label="实习经历" name="internship"><ResumeInternships :text="resume.internshipExperience" :keywords="resume.analysis?.keywords" /></el-tab-pane>
           <el-tab-pane label="MD 编辑" name="md">
             <el-input v-model="mdContent" type="textarea" :rows="14" placeholder="Markdown 简历内容" />
             <div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -112,6 +121,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadInstance, type UploadRawFile } from 'element-plus'
 import StatusBar from '@/components/StatusBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ResumeTemplatePreview from '@/components/resume/ResumeTemplatePreview.vue'
+import ResumeSkills from '@/components/resume/ResumeSkills.vue'
+import ResumeProjects from '@/components/resume/ResumeProjects.vue'
+import ResumeInternships from '@/components/resume/ResumeInternships.vue'
 import { resumeApi } from '@/api/resume'
 import { safeMarkdown } from '@/utils/safeMarkdown'
 import type { ResumeVo } from '@/types/backend'
@@ -126,6 +139,7 @@ const resume = ref<ResumeVo | null>(null)
 const previewUrl = ref('')
 const previewText = ref('')
 const activeTab = ref('advice')
+const previewMode = ref<'template' | 'original'>('template')
 const mdContent = ref('')
 const mdResumeId = ref<number | null>(null)
 const mdLoadedFor = ref<number | null>(null)
@@ -358,6 +372,7 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 .resume-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 16px; align-items: start; }
 @media (max-width: 860px) { .resume-grid { grid-template-columns: 1fr; } }
 .file-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preview-switch { margin: 4px 0 12px; }
 .preview-frame { width: 100%; height: 560px; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; background: #fff; }
 .preview-img { width: 100%; border: 1px solid var(--lj-border, #e7e3da); border-radius: 12px; }
 .preview-text { white-space: pre-wrap; word-break: break-word; background: #f5f3ef; border-radius: 12px; padding: 16px; max-height: 560px; overflow: auto; font-size: 13.5px; line-height: 1.75; }
