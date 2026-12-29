@@ -3,7 +3,9 @@ package com.muyulu.aijavainterviewer.controller;
 import com.muyulu.aijavainterviewer.common.annotation.RequireLogin;
 import com.muyulu.aijavainterviewer.assistant.InterViewAssistant;
 import com.muyulu.aijavainterviewer.common.Result;
+import com.muyulu.aijavainterviewer.model.dto.TextBodyRequest;
 import com.muyulu.aijavainterviewer.model.entity.User;
+import jakarta.validation.Valid;
 import com.muyulu.aijavainterviewer.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +27,16 @@ public class InterviewTopicsController {
     
     @Resource
     private UserService userService;
+    @Resource
+    private com.muyulu.aijavainterviewer.service.InterviewChatService interviewChatService;
+    private Set<String> allTopics(User u) {
+        Set<String> all = new java.util.HashSet<>(interViewAssistant.getAskedTopics(u.getResumeId()));
+        interviewChatService.lambdaQuery()
+            .eq(com.muyulu.aijavainterviewer.model.entity.InterviewChat::getUserId, u.getId())
+            .list().forEach(c -> all.addAll(interViewAssistant.getAskedTopics(String.valueOf(c.getChatId()))));
+        all.removeIf(t -> t == null || t.isBlank());
+        return all;
+    }
 
     /**
      * 获取当前用户的已提问技术点列表
@@ -35,8 +47,8 @@ public class InterviewTopicsController {
         User loginUser = userService.getLoginUser(request);
         String chatId = loginUser.getResumeId();
         
-        Set<String> topics = interViewAssistant.getAskedTopics(chatId);
-        long count = interViewAssistant.getAskedTopicsCount(chatId);
+        Set<String> topics = allTopics(loginUser);
+        long count = topics.size();
         
         Map<String, Object> result = new HashMap<>();
         result.put("chatId", chatId);
@@ -68,13 +80,18 @@ public class InterviewTopicsController {
     @RequireLogin
     public Result<String> addAskedTopics(
             HttpServletRequest request,
-            @RequestParam("topics") String topicsStr) {
+            @Valid @RequestBody TextBodyRequest body) {
+        String topicsStr = body == null || body.topics() == null ? "" : body.topics();
+        com.muyulu.aijavainterviewer.service.TokenLimitService.checkLength("技术点", topicsStr, 2000);
         
         User loginUser = userService.getLoginUser(request);
         String chatId = loginUser.getResumeId();
         
-        // 解析技术点
-        Set<String> topics = Set.of(topicsStr.split("[,，、]"));
+        // 解析技术点：过滤空串/空白，不写入空集合成员
+        Set<String> topics = new java.util.HashSet<>();
+        for (String t : topicsStr.split("[,，、]")) {
+            if (t != null && !t.isBlank()) topics.add(t.trim());
+        }
         
         interViewAssistant.addAskedTopics(chatId, topics);
         
@@ -90,8 +107,8 @@ public class InterviewTopicsController {
         User loginUser = userService.getLoginUser(request);
         String chatId = loginUser.getResumeId();
         
-        Set<String> topics = interViewAssistant.getAskedTopics(chatId);
-        long count = interViewAssistant.getAskedTopicsCount(chatId);
+        Set<String> topics = allTopics(loginUser);
+        long count = topics.size();
         
         // 统计各类技术的数量
         Map<String, Integer> categoryCount = new HashMap<>();

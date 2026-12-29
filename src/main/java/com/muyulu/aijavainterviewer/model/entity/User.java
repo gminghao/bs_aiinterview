@@ -24,6 +24,15 @@ public class User {
     @TableField("password")
     private String password;
 
+    @TableField("role")
+    private String role;
+
+    @TableField("status")
+    private String status;
+
+    @TableField("token_version")
+    private Integer tokenVersion;
+
     @TableField("resume_id")
     private String resumeId;
 }

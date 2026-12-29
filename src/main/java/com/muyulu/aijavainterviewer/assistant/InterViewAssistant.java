@@ -1,7 +1,9 @@
 package com.muyulu.aijavainterviewer.assistant;
 
 import com.muyulu.aijavainterviewer.common.constant.SystemConstant;
+import com.muyulu.aijavainterviewer.service.AiCallLogService;
 import com.muyulu.aijavainterviewer.service.RagService;
+import com.muyulu.aijavainterviewer.service.TokenLimitService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,7 +17,6 @@ import org.springframework.ai.chat.memory.InMemoryChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -40,6 +41,13 @@ public class InterViewAssistant {
     
     @Resource
     private RagService ragService;
+
+    @Resource
+    private AiCallLogService aiCallLogService;
+    @Resource
+    private TokenLimitService tokenLimitService;
+
+    private final ChatModel chatModel;
     
     @Autowired
     private StringRedisTemplate redisTemplate;
@@ -47,9 +55,10 @@ public class InterViewAssistant {
     // Redis Key 前缀: interview:asked_topics:{chatId}
     private static final String ASKED_TOPICS_KEY_PREFIX = "interview:asked_topics:";
     // 已提问技术点的过期时间: 24小时
-    private static final long ASKED_TOPICS_EXPIRE_HOURS = 24;
+    private static final long ASKED_TOPICS_EXPIRE_HOURS = 24 * 30;
 
     public InterViewAssistant(@Qualifier("dashScopeChatModel") ChatModel chatModel) {
+        this.chatModel = chatModel;
         ChatMemoryRepository chatMemoryRepository = new InMemoryChatMemoryRepository();
         // 初始化基于消息窗口的对话记忆，增加到50条消息以保留更多问题历史
         chatMemory = MessageWindowChatMemory.builder()
@@ -75,27 +84,50 @@ public class InterViewAssistant {
      * @return
      */
     public String chat(String chatId, String userInput) {
-        // 手动添加用户消息到记忆
-        UserMessage userMessage = new UserMessage(userInput);
-        chatMemory.add(chatId, userMessage);
+        return chat(chatId, userInput, "interview_chat", null);
+    }
+
+    public String chat(String chatId, String userInput, String scene, Long userId) {
+        if (tokenLimitService != null) tokenLimitService.check(scene, userId);
+        // 记忆只由 MessageChatMemoryAdvisor 写入，手动 add 会双写（非流式同样）
 
         log.info("开始聊天，chatId: {}, userInput: {}", chatId, userInput);
         
-        // 发送请求并获取回复 (RAG增强在流式方法中统一处理)
-        String aiResponse = chatClient.prompt()
-                .user(userInput)
-                .advisors(a -> a
-                        .param(CHAT_MEMORY_CONVERSATION_ID_KEY, chatId)
-                        .param(CHAT_MEMORY_RETRIEVE_SIZE_KEY, 50))
-                .call()
-                .content();
+        long start = System.currentTimeMillis();
+        String aiResponse;
+        try {
+            org.springframework.ai.chat.model.ChatResponse resp = chatClient.prompt()
+                    .user(userInput)
+                    .advisors(a -> a
+                            .param(CHAT_MEMORY_CONVERSATION_ID_KEY, chatId)
+                            .param(CHAT_MEMORY_RETRIEVE_SIZE_KEY, 50))
+                    .call()
+                    .chatResponse();
+            aiResponse = resp.getResult().getOutput().getText();
+            if (aiCallLogService != null) aiCallLogService.recordResponse(scene, userId, System.currentTimeMillis() - start, resp);
+        } catch (RuntimeException e) {
+            if (aiCallLogService != null) aiCallLogService.record(scene, userId, System.currentTimeMillis() - start, false, e.getMessage());
+            throw e;
+        }
 
-        // 将AI回复添加到记忆
-        AssistantMessage assistantMessage = new AssistantMessage(aiResponse);
-        chatMemory.add(chatId, assistantMessage);
         log.info("聊天回复，chatId: {}, aiResponse: {}", chatId, aiResponse);
 
         return aiResponse;
+    }
+
+    /** 一次性调用（提示词试跑）：自定义 system，不写对话记忆，记录埋点。 */
+    public String chatOnce(String scene, Long userId, String systemPrompt, String userInput) {
+        if (tokenLimitService != null) tokenLimitService.check(scene, userId);
+        long start = System.currentTimeMillis();
+        try {
+            org.springframework.ai.chat.model.ChatResponse resp = ChatClient.builder(chatModel).build()
+                    .prompt().system(systemPrompt).user(userInput).call().chatResponse();
+            if (aiCallLogService != null) aiCallLogService.recordResponse(scene, userId, System.currentTimeMillis() - start, resp);
+            return resp.getResult().getOutput().getText();
+        } catch (RuntimeException e) {
+            if (aiCallLogService != null) aiCallLogService.record(scene, userId, System.currentTimeMillis() - start, false, e.getMessage());
+            throw e;
+        }
     }
 
     /**
@@ -106,9 +138,12 @@ public class InterViewAssistant {
      * @return 流式响应
      */
     public Flux<String> chatStreamWithRag(String chatId, String userInput, String resumeContent) {
-        // 手动添加用户消息到记忆
-        UserMessage userMessage = new UserMessage(userInput);
-        chatMemory.add(chatId, userMessage);
+        return chatStreamWithRag(chatId, userInput, resumeContent, null);
+    }
+
+    public Flux<String> chatStreamWithRag(String chatId, String userInput, String resumeContent, Long userId) {
+        if (tokenLimitService != null) tokenLimitService.check("interview_stream", userId);
+        // 记忆只由 MessageChatMemoryAdvisor 写入，手动 add 会双写
 
         log.info("开始RAG增强的流式聊天，chatId: {}", chatId);
         
@@ -150,7 +185,9 @@ public class InterViewAssistant {
                 ? SystemConstant.SYSTEM_PROMPT
                 : SystemConstant.SYSTEM_PROMPT + "\n\n" + askedTopicsPrompt;
         
-        // 发送流式请求(通过 system() 注入清单)
+        long streamStart = System.currentTimeMillis();
+        java.util.concurrent.atomic.AtomicReference<org.springframework.ai.chat.model.ChatResponse> lastResp =
+                new java.util.concurrent.atomic.AtomicReference<>();
         Flux<String> responseStream = chatClient.prompt()
                 .system(systemInstruction)
                 .user(enhancedInput)
@@ -158,22 +195,30 @@ public class InterViewAssistant {
                         .param(CHAT_MEMORY_CONVERSATION_ID_KEY, chatId)
                         .param(CHAT_MEMORY_RETRIEVE_SIZE_KEY, 50))
                 .stream()
-                .content();
-
-        // 收集完整回复并添加到记忆
-        StringBuilder fullResponse = new StringBuilder();
+                .chatResponse()
+                .map(resp -> {
+                    lastResp.set(resp);
+                    String text = resp.getResult() == null || resp.getResult().getOutput() == null
+                            ? "" : resp.getResult().getOutput().getText();
+                    return text == null ? "" : text;
+                });
 
         return responseStream
-                .doOnNext(chunk -> {
-                    fullResponse.append(chunk);
-                })
                 .doOnComplete(() -> {
-                    AssistantMessage assistantMessage = new AssistantMessage(fullResponse.toString());
-                    chatMemory.add(chatId, assistantMessage);
                     log.info("流式聊天完成，chatId: {}", chatId);
+                    if (aiCallLogService != null) aiCallLogService.recordResponse(
+                            "interview_stream", userId, System.currentTimeMillis() - streamStart, lastResp.get());
                 })
                 .doOnError(error -> {
                     log.error("流式聊天出错，chatId: {}", chatId, error);
+                    if (aiCallLogService != null) aiCallLogService.record(
+                            "interview_stream", userId, System.currentTimeMillis() - streamStart, false, error.getMessage());
+                })
+                .doOnCancel(() -> {
+                    // 客户端切页/断开取消也要记账，避免 token 用量逃逸统计
+                    log.info("流式聊天被取消，chatId: {}", chatId);
+                    if (aiCallLogService != null) aiCallLogService.recordCancelled(
+                            "interview_stream", userId, System.currentTimeMillis() - streamStart, lastResp.get());
                 });
     }
 
@@ -216,7 +261,7 @@ public class InterViewAssistant {
             "HashMap|ConcurrentHashMap|ArrayList|AQS|" +
             "synchronized|volatile|ThreadLocal|" +
             "B\\+树|MVCC|死锁|慢查询|Docker|Kubernetes|Nginx|" +
-            "集合|泛型|反射|注解|异常|IO|NIO|序列化)",
+            "集合|泛型|反射|注解|异常|IO|NIO|序列化|RAG|向量|pgvector|Embedding|大模型|提示词|Vue|TypeScript|JWT|MyBatis|PostgreSQL|分块|召回|幻觉)",
             Pattern.CASE_INSENSITIVE
         );
         

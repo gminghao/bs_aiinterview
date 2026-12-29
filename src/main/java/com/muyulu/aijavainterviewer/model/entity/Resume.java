@@ -27,6 +27,36 @@ public class Resume {
     @TableField("internship_experience")
     private String internshipExperience;
 
+    @TableField("original_filename")
+    private String originalFilename;
+
+    @TableField("file_type")
+    private String fileType;
+
+    @TableField("file_size")
+    private Long fileSize;
+
+    @TableField("parse_status")
+    private String parseStatus;
+
+    @TableField("parse_error")
+    private String parseError;
+
+    @TableField("stored_file_name")
+    private String storedFileName;
+
+    @TableField("analysis_json")
+    private String analysisJson;
+    @TableField("markdown_content")
+    private String markdownContent;
+
+    @TableField("user_id")
+    private Long userId;
+    @TableField("title")
+    private String title;
+    @TableField("is_current")
+    private Boolean isCurrent;
+
     @TableField("create_time")
     private LocalDateTime createTime;
 

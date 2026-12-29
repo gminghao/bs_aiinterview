@@ -48,4 +48,13 @@ public class MistakeBook {
      * 更新时间
      */
     private LocalDateTime updatedAt;
+
+    /** 来源 MANUAL/PRACTICE/INTERVIEW */
+    private String source;
+
+    /** 练习题 id（练习纳入时） */
+    private Long practiceQuestionId;
+
+    /** 缺失要点 JSON（练习纳入时） */
+    private String missedPoints;
 }

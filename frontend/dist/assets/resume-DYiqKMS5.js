@@ -1,0 +1,1 @@
+import{s as r,v as t}from"./index-V7e97Eq1.js";const c={create(s){const e=new FormData;return e.append("file",s),r(t.post("/resume/create",e))},check(){return r(t.get("/resume/check"))}};export{c as r};

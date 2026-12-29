@@ -1,0 +1,1 @@
+import{A as e,v as t,s}from"./index-V7e97Eq1.js";const a={list(){return s(t.get("/interview-topics/list"))},stats(){return s(t.get("/interview-topics/stats"))},add(r){return e(t.post("/interview-topics/add",null,{params:{topics:r}}))},clear(){return e(t.delete("/interview-topics/clear"))}};export{a as t};

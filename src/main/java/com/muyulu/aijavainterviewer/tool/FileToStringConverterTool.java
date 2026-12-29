@@ -87,6 +87,7 @@ public class FileToStringConverterTool implements Function<FileToStringConverter
             return switch (extension) {
                 case "pdf" -> convertMultipartPdfToString(multipartFile, normalizedType);
                 case "png", "jpg", "jpeg", "gif", "bmp" -> convertMultipartImageToString(multipartFile, normalizedType);
+                case "md", "markdown", "txt" -> new String(multipartFile.getBytes(), java.nio.charset.StandardCharsets.UTF_8);
                 default -> "不支持的文件格式: " + extension;
             };
         } catch (Exception e) {
@@ -177,6 +178,7 @@ public class FileToStringConverterTool implements Function<FileToStringConverter
             return switch (extension) {
                 case "pdf" -> convertPdfToString(filePath, normalizedType);
                 case "png", "jpg", "jpeg", "gif", "bmp" -> convertImageToString(filePath, normalizedType);
+                case "md", "markdown", "txt" -> Files.readString(Path.of(filePath), java.nio.charset.StandardCharsets.UTF_8);
                 default -> "不支持的文件格式: " + extension;
             };
         } catch (Exception e) {

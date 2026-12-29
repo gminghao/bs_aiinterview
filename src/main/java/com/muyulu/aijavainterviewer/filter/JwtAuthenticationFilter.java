@@ -2,6 +2,8 @@ package com.muyulu.aijavainterviewer.filter;
 
 import com.muyulu.aijavainterviewer.common.util.JwtUtil;
 import com.muyulu.aijavainterviewer.service.impl.UserServiceImpl;
+import com.muyulu.aijavainterviewer.mapper.UserMapper;
+import com.muyulu.aijavainterviewer.model.entity.User;
 import jakarta.annotation.Resource;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,6 +29,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Lazy
     @Resource
     private UserServiceImpl userService;
+    @Resource
+    private UserMapper userMapper;
 
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
@@ -50,10 +54,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = getTokenFromRequest(request);
         
         if (StringUtils.hasText(token)) {
-            log.info("检测到 Token: {}", token.substring(0, Math.min(20, token.length())) + "...");
-            
-            // 检查 Token 是否在黑名单中
-            if (userService.isTokenBlacklisted(token)) {
+            // 日志绝不打 token 内容（哪怕前缀）
+            // 检查 Token 是否在黑名单中；Redis 异常时降级走下方 tokenVersion/状态校验，不全站挂也不裸放行
+            boolean blacklisted = false;
+            try {
+                blacklisted = userService.isTokenBlacklisted(token);
+            } catch (Exception e) {
+                log.warn("Redis 黑名单查询失败，降级 tokenVersion 校验: {}", e.getMessage());
+            }
+            if (blacklisted) {
                 log.warn("Token 已被加入黑名单（用户已退出登录）");
                 filterChain.doFilter(request, response);
                 return;
@@ -64,6 +73,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 try {
                     Long userId = jwtUtil.getUserIdFromToken(token);
                     String username = jwtUtil.getUsernameFromToken(token);
+                    // 禁用/删除/重置密码/改角色后旧 token 立即失效
+                    User dbUser = userMapper.selectById(userId);
+                    int dbTv = dbUser == null || dbUser.getTokenVersion() == null ? 0 : dbUser.getTokenVersion();
+                    if (dbUser == null || "DISABLED".equals(dbUser.getStatus())
+                            || jwtUtil.getTokenVersionFromToken(token) != dbTv) {
+                        log.warn("Token 已失效（用户禁用/删除/凭证变更）userId={}", userId);
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
                     
                     // 将用户信息存入请求属性,供后续业务层使用
                     request.setAttribute("userId", userId);
